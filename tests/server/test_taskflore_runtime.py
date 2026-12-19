@@ -609,7 +609,7 @@ class TestMockedCloudProviderEndToEnd:
             api_key="test-key",
             base_url="http://test/v1",
             http_client=openai.DefaultHttpxClient(
-                transport=httpx2.MockTransport(handler)
+                transport=httpx.MockTransport(handler)
             ),
         )
 
@@ -660,7 +660,7 @@ class TestMockedCloudProviderEndToEnd:
             sent = _json.loads(request.content)
             captured["model"] = sent["model"]
             captured["messages"] = sent["messages"]
-            return httpx2.Response(200, json=self._openai_body("provider says hi"))
+            return httpx.Response(200, json=self._openai_body("provider says hi"))
 
         client = self._openai_client(handler)
         engine = CloudEngine()
@@ -700,7 +700,7 @@ class TestMockedCloudProviderEndToEnd:
         def handler(request):
             seen["timeout"] = request.extensions.get("timeout")
             time.sleep(0.5)
-            return httpx2.Response(200, json=self._openai_body("late answer"))
+            return httpx.Response(200, json=self._openai_body("late answer"))
 
         client = self._openai_client(handler)
         engine = CloudEngine()
