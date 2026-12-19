@@ -180,6 +180,7 @@ def create_app(
     api_key: str = "",
     webhook_config: dict | None = None,
     cors_origins: list[str] | None = None,
+    taskflore_mode: bool = False,
 ) -> FastAPI:
     """Create and configure the FastAPI application.
 
@@ -198,6 +199,8 @@ def create_app(
     config:
         Optional UltronConfig for other settings.
     """
+    if taskflore_mode and not api_key:
+        raise ValueError("TaskFlore mode requires a configured API key")
     original_engine = engine
     security_enabled = config is not None and getattr(
         getattr(config, "security", None), "enabled", False
@@ -317,6 +320,7 @@ def create_app(
     # Exposed so WebSocket handlers can authenticate the handshake (the HTTP
     # AuthMiddleware never sees WS upgrade requests). Empty = auth disabled.
     app.state.api_key = api_key
+    app.state.taskflore_mode = taskflore_mode
 
     @app.on_event("shutdown")
     async def _shutdown_managed_runtime() -> None:
@@ -474,26 +478,27 @@ def create_app(
                 except Exception:
                     pass
 
+    # TaskFlore treats this process as an inference-only service. Do not
+    # mount dashboard, agent, memory, tool, channel, browser, or admin routes.
     app.include_router(router)
-    app.include_router(dashboard_router)
-    app.include_router(comparison_router)
-    app.include_router(create_connectors_router())
-    app.include_router(create_digest_router())
-    app.include_router(upload_router)
-    app.include_router(research_router)
-    app.include_router(analytics_router)
-    from ultron import ultron_voice
-    from ultron.server import app_tracker, assistant_tools
-    from ultron.server.ultron_brain import ultron_router
+    if not taskflore_mode:
+        app.include_router(dashboard_router)
+        app.include_router(comparison_router)
+        app.include_router(create_connectors_router())
+        app.include_router(create_digest_router())
+        app.include_router(upload_router)
+        app.include_router(research_router)
+        app.include_router(analytics_router)
+        from ultron import ultron_voice
+        from ultron.server import app_tracker, assistant_tools
+        from ultron.server.ultron_brain import ultron_router
 
-    app.include_router(ultron_router)
-    ultron_voice.warm()  # first spoken reply otherwise waits on scipy's import
-    app_tracker.start()  # Windows app-usage sampler (app names only, local DB)
-    assistant_tools.start()  # reminders + daily morning brief
-    include_all_routes(app)
-
-    # Restore SendBlue channel bindings from database on startup
-    _restore_sendblue_bindings(app)
+        app.include_router(ultron_router)
+        ultron_voice.warm()
+        app_tracker.start()
+        assistant_tools.start()
+        include_all_routes(app)
+        _restore_sendblue_bindings(app)
 
     # Add security headers middleware
     try:
@@ -511,11 +516,13 @@ def create_app(
     app.add_middleware(TimezoneMiddleware)
 
     # API key authentication middleware
-    if api_key:
+    if api_key or taskflore_mode:
         try:
             from ultron.server.auth_middleware import AuthMiddleware
 
-            app.add_middleware(AuthMiddleware, api_key=api_key)
+            app.add_middleware(
+                AuthMiddleware, api_key=api_key, require_api_key=taskflore_mode
+            )
         except Exception as exc:
             logger.debug("Auth middleware init skipped: %s", exc)
 
