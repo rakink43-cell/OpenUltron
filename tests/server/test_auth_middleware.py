@@ -41,6 +41,24 @@ def client():
 
 
 class TestAuthMiddleware:
+    def test_strict_mode_refuses_missing_configured_key(self):
+        with pytest.raises(ValueError, match="API key is required"):
+            AuthMiddleware(FastAPI(), require_api_key=True)
+
+    def test_strict_mode_requires_authentication(self):
+        app = FastAPI()
+        app.add_middleware(AuthMiddleware, api_key="secret", require_api_key=True)
+
+        @app.get("/v1/models")
+        async def models():
+            return {"models": []}
+
+        client = TestClient(app)
+        assert client.get("/v1/models").status_code == 401
+        assert client.get(
+            "/v1/models", headers={"Authorization": "Bearer secret"}
+        ).status_code == 200
+
     def test_rejects_missing_auth_header(self, client):
         resp = client.get("/v1/models")
         assert resp.status_code == 401
