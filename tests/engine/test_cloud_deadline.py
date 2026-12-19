@@ -47,13 +47,13 @@ class TestDeadlineClientOptions:
     def test_sdk_client_gets_remaining_timeout_and_no_retries(self):
         """A deadline-bounded copy carries the budget and disables retries."""
         openai = pytest.importorskip("openai")
-        import httpx2
+        import httpx
 
         seen = {}
 
         def handler(request):
             seen["timeout"] = request.extensions["timeout"]["read"]
-            return httpx2.Response(
+            return httpx.Response(
                 200,
                 json={
                     "id": "chatcmpl-1",
@@ -79,7 +79,7 @@ class TestDeadlineClientOptions:
             api_key="test-key",
             base_url="http://test/v1",
             http_client=openai.DefaultHttpxClient(
-                transport=httpx2.MockTransport(handler)
+                transport=httpx.MockTransport(handler)
             ),
         )
         try:
@@ -88,6 +88,35 @@ class TestDeadlineClientOptions:
                 result = engine.generate(_messages(), model="gpt-4o-mini")
             assert result["content"] == "hello"
             assert 0 < seen["timeout"] <= 4.0
+        finally:
+            client.close()
+
+    def test_outer_retry_wrapper_is_bypassed_under_deadline(self):
+        openai = pytest.importorskip("openai")
+        import httpx
+
+        calls = []
+
+        def handler(request):
+            calls.append(request)
+            raise httpx.ConnectError("simulated offline provider", request=request)
+
+        client = openai.OpenAI(
+            api_key="test-key",
+            base_url="http://test/v1",
+            max_retries=0,
+            http_client=openai.DefaultHttpxClient(
+                transport=httpx.MockTransport(handler)
+            ),
+        )
+        try:
+            with inference_deadline(2.0):
+                with pytest.raises(openai.APIConnectionError):
+                    client.chat.completions.create(
+                        model="gpt-4o-mini",
+                        messages=[{"role": "user", "content": "hi"}],
+                    )
+            assert len(calls) == 1
         finally:
             client.close()
 
@@ -270,7 +299,7 @@ class TestAsyncStreamDeadline:
     @pytest.mark.asyncio
     async def test_anthropic_stream_uses_bounded_client(self):
         anthropic = pytest.importorskip("anthropic")
-        import httpx2
+        import httpx
 
         seen = {}
 
@@ -314,7 +343,7 @@ class TestAsyncStreamDeadline:
                 f"event: {event['type']}\ndata: {json.dumps(event)}\n\n"
                 for event in events
             )
-            return httpx2.Response(
+            return httpx.Response(
                 200,
                 headers={"content-type": "text/event-stream"},
                 text=content,
@@ -324,7 +353,7 @@ class TestAsyncStreamDeadline:
             api_key="test-key",
             base_url="http://test",
             http_client=anthropic.DefaultHttpxClient(
-                transport=httpx2.MockTransport(handler)
+                transport=httpx.MockTransport(handler)
             ),
         )
         try:
