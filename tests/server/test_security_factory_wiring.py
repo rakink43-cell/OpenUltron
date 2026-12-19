@@ -351,3 +351,32 @@ def test_taskflore_rejects_oversized_inference_request() -> None:
         },
     )
     assert response.status_code == 413
+
+
+
+def test_taskflore_applies_per_client_rate_limit(monkeypatch) -> None:
+    from fastapi.testclient import TestClient
+    from ultron.server.app import _TaskFloreRequestGuard
+
+    monkeypatch.setattr(_TaskFloreRequestGuard, "_MAX_REQUESTS_PER_MINUTE", 1)
+    app = create_app(
+        SimpleNamespace(engine_id="cloud"),
+        "allowlisted-model",
+        config=_runtime_config(),
+        engine_name="cloud",
+        api_key="k" * 40,
+        taskflore_mode=True,
+        taskflore_model="allowlisted-model",
+    )
+    client = TestClient(app)
+    headers = {"Authorization": f"Bearer {'k' * 40}"}
+    payload = {
+        "model": "not-allowed",
+        "messages": [{"role": "user", "content": "hello"}],
+    }
+    assert client.post(
+        "/v1/chat/completions", json=payload, headers=headers
+    ).status_code == 400
+    limited = client.post("/v1/chat/completions", json=payload, headers=headers)
+    assert limited.status_code == 429
+    assert limited.headers["retry-after"] == "60"
