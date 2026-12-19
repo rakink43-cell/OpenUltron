@@ -426,9 +426,7 @@ class TestAuthenticationAndResponses:
 
         # Rate limiting runs before body buffering to protect the body reader;
         # the authenticated oversized POST has already consumed its slot.
-        limited = client.post(
-            "/v1/chat/completions", json=_payload(), headers=AUTH
-        )
+        limited = client.post("/v1/chat/completions", json=_payload(), headers=AUTH)
         assert limited.status_code == 429
         assert limited.headers["retry-after"] == "60"
 
