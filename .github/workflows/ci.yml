@@ -2,9 +2,9 @@ name: CI
 
 on:
   push:
-    branches: [main]
+    branches: [main, "taskflore/**"]
   pull_request:
-    branches: [main]
+    branches: [main, "taskflore/**"]
 
 concurrency:
   group: ci-${{ github.ref }}
@@ -109,6 +109,78 @@ jobs:
           name: coverage-xml-${{ matrix.python }}
           path: coverage.xml
           if-no-files-found: warn
+
+  taskflore-security:
+    name: TaskFlore inference boundary
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Set up Python
+        uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v10.3.3
+        with:
+          enable-cache: true
+
+      - name: Install dependencies
+        run: >-
+          uv sync --extra dev --extra server --extra inference-cloud
+          --extra inference-google
+
+      - name: Lint TaskFlore runtime files
+        run: |
+          uv run ruff check \
+            src/ultron/server/taskflore_policy.py \
+            src/ultron/server/app.py \
+            src/ultron/server/routes.py \
+            src/ultron/server/auth_middleware.py \
+            src/ultron/engine/deadline.py \
+            src/ultron/engine/_base.py \
+            src/ultron/engine/cloud.py \
+            src/ultron/cli/serve.py \
+            tests/server/test_taskflore_runtime.py \
+            tests/server/test_security_factory_wiring.py \
+            tests/server/test_auth_middleware.py \
+            tests/engine/test_cloud_deadline.py \
+            tests/cli/test_serve_taskflore.py
+          uv run ruff format --check \
+            src/ultron/server/taskflore_policy.py \
+            src/ultron/server/app.py \
+            src/ultron/server/routes.py \
+            src/ultron/server/auth_middleware.py \
+            src/ultron/engine/deadline.py \
+            src/ultron/engine/_base.py \
+            src/ultron/engine/cloud.py \
+            src/ultron/cli/serve.py \
+            tests/server/test_taskflore_runtime.py \
+            tests/server/test_security_factory_wiring.py \
+            tests/server/test_auth_middleware.py \
+            tests/engine/test_cloud_deadline.py \
+            tests/cli/test_serve_taskflore.py
+
+      - name: Run TaskFlore boundary tests (mocked providers)
+        run: |
+          uv run pytest \
+            tests/server/test_taskflore_runtime.py \
+            tests/server/test_security_factory_wiring.py \
+            tests/server/test_auth_middleware.py \
+            tests/server/test_cors_auth_interaction.py \
+            tests/server/test_routes.py \
+            tests/server/test_cloud_router.py \
+            tests/engine/test_cloud_deadline.py \
+            tests/engine/test_cloud.py \
+            tests/engine/test_cloud_extended.py \
+            tests/engine/test_cloud_stream_full.py \
+            tests/engine/test_anthropic_sdk_compat.py \
+            tests/engine/test_structured_output.py \
+            tests/cli/test_serve_taskflore.py \
+            tests/cli/test_serve_single_build.py \
+            tests/cli/test_serve_tools.py \
+            -q --tb=short -m "not live and not cloud and not hub"
 
   # Windows job — empirically exercises the platform-specific code paths that
   # the Ubuntu `test` job can never reach: GlobalMemoryStatusEx RAM detection

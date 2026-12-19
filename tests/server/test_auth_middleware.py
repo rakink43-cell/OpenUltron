@@ -55,9 +55,12 @@ class TestAuthMiddleware:
 
         client = TestClient(app)
         assert client.get("/v1/models").status_code == 401
-        assert client.get(
-            "/v1/models", headers={"Authorization": "Bearer secret"}
-        ).status_code == 200
+        assert (
+            client.get(
+                "/v1/models", headers={"Authorization": "Bearer secret"}
+            ).status_code
+            == 200
+        )
 
     def test_rejects_missing_auth_header(self, client):
         resp = client.get("/v1/models")

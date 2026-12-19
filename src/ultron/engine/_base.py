@@ -13,6 +13,43 @@ class EngineConnectionError(Exception):
     """Raised when an engine is unreachable."""
 
 
+class EngineTimeoutError(EngineConnectionError):
+    """Raised when an inference call exceeds its configured deadline.
+
+    Subclasses ``EngineConnectionError`` so callers that treat any engine
+    transport failure uniformly keep working, while server routes can map a
+    deadline breach to a distinct timeout response (HTTP 504) instead of a
+    generic provider failure.
+    """
+
+
+# Exception class names that identify a transport timeout across the provider
+# SDKs (openai, anthropic, google-genai, httpx/httpx2) without importing any
+# optional SDK. ``httpx.TimeoutException`` covers ReadTimeout/ConnectTimeout/
+# WriteTimeout/PoolTimeout; ``asyncio.TimeoutError`` is ``TimeoutError`` on
+# Python 3.11+ and has the same class name on 3.10.
+_TIMEOUT_EXCEPTION_NAMES = frozenset(
+    {
+        "APITimeoutError",
+        "TimeoutError",
+        "TimeoutException",
+        "ReadTimeout",
+        "ConnectTimeout",
+        "WriteTimeout",
+        "PoolTimeout",
+    }
+)
+
+
+def is_timeout_error(exc: BaseException) -> bool:
+    """True when *exc* is a timeout from any supported inference transport."""
+    if isinstance(exc, TimeoutError):
+        return True
+    return any(
+        klass.__name__ in _TIMEOUT_EXCEPTION_NAMES for klass in type(exc).__mro__
+    )
+
+
 class EngineContextLengthError(EngineConnectionError):
     """The prompt exceeds the served model's maximum context window.
 
@@ -123,6 +160,7 @@ __all__ = [
     "CONTEXT_LENGTH_MARKERS",
     "EngineConnectionError",
     "EngineContextLengthError",
+    "EngineTimeoutError",
     "InferenceEngine",
     "estimate_prompt_tokens",
     "looks_like_context_length_error",

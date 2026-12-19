@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import logging
 import os
 import pathlib
@@ -26,6 +27,12 @@ from ultron.server.dashboard import dashboard_router
 from ultron.server.digest_routes import create_digest_router
 from ultron.server.research_router import router as research_router
 from ultron.server.routes import router
+from ultron.server.taskflore_policy import (
+    MAX_REQUEST_BYTES,
+    MIN_API_KEY_CHARS,
+    resolve_max_inference_seconds,
+    resolve_taskflore_provider,
+)
 from ultron.server.upload_router import router as upload_router
 
 logger = logging.getLogger(__name__)
@@ -34,19 +41,34 @@ _MANAGED_SHUTDOWN_DRAIN_SECONDS = 10.0
 
 
 class _TaskFloreRequestGuard:
-    """Bound TaskFlore inference request size and per-process request rate."""
+    """Outermost TaskFlore boundary: headers, rate limit, body cap, auth.
 
-    _MAX_BODY_BYTES = 1_048_576
+    The guard runs before every other layer so that security headers and the
+    request-size/rate limits apply to authentication failures and not-found
+    responses too, and so an unauthenticated caller cannot make the app parse
+    a request body.
+    """
+
+    _MAX_BODY_BYTES = MAX_REQUEST_BYTES
     _MAX_REQUESTS_PER_MINUTE = 600
+    _RATE_LIMITED_PATH = "/v1/chat/completions"
+    _SECURITY_HEADERS = (
+        (b"cache-control", b"no-store"),
+        (b"x-content-type-options", b"nosniff"),
+        (b"referrer-policy", b"no-referrer"),
+    )
 
-    def __init__(self, app) -> None:  # noqa: ANN001
+    def __init__(self, app, api_key: str) -> None:  # noqa: ANN001
+        if len(api_key.strip()) < MIN_API_KEY_CHARS:
+            raise ValueError("TaskFlore guard requires a configured API key")
         self.app = app
+        self._api_key = api_key
         self._lock = threading.Lock()
         self._recent: dict[str, list[float]] = {}
 
-    @staticmethod
-    async def _reject(send, status: int, detail: bytes) -> None:  # noqa: ANN001
-        headers = [(b"content-type", b"application/json")]
+    @classmethod
+    async def _reject(cls, send, status: int, detail: bytes) -> None:  # noqa: ANN001
+        headers = [(b"content-type", b"application/json"), *cls._SECURITY_HEADERS]
         if status == 429:
             headers.append((b"retry-after", b"60"))
         await send(
@@ -54,42 +76,28 @@ class _TaskFloreRequestGuard:
         )
         await send({"type": "http.response.body", "body": detail})
 
-    async def __call__(self, scope, receive, send) -> None:  # noqa: ANN001
-        if (
-            scope.get("type") != "http"
-            or scope.get("path") != "/v1/chat/completions"
-            or scope.get("method") != "POST"
-        ):
-            await self.app(scope, receive, send)
-            return
+    @classmethod
+    def _header_writing_send(cls, send):  # noqa: ANN001, ANN202
+        async def wrapped(message):  # noqa: ANN001, ANN202
+            if message.get("type") == "http.response.start":
+                headers = list(message.get("headers", []))
+                present = {key.lower() for key, _ in headers}
+                for key, value in cls._SECURITY_HEADERS:
+                    if key not in present:
+                        headers.append((key, value))
+                message = {**message, "headers": headers}
+            await send(message)
 
-        client = scope.get("client")
-        client_key = str(client[0]) if client else "unknown"
-        now = time.monotonic()
-        rate_limited = False
-        with self._lock:
-            recent = [
-                stamp
-                for stamp in self._recent.get(client_key, [])
-                if now - stamp < 60.0
-            ]
-            if len(recent) >= self._MAX_REQUESTS_PER_MINUTE:
-                rate_limited = True
-            else:
-                recent.append(now)
-                self._recent[client_key] = recent
-            if len(self._recent) > 2048:
-                self._recent = {
-                    key: [stamp for stamp in stamps if now - stamp < 60.0]
-                    for key, stamps in self._recent.items()
-                    if any(now - stamp < 60.0 for stamp in stamps)
-                }
-        if rate_limited:
-            await self._reject(
-                send, 429, b'{"detail":"Inference rate limit exceeded"}'
-            )
-            return
+        return wrapped
 
+    async def _read_bounded_body(self, scope, receive, send) -> bytes | None:
+        """Buffer the request body up to the hard limit.
+
+        Both ``Content-Length`` and chunked requests are bounded here so an
+        oversized body is rejected with ``413`` before anything parses it, and
+        the guard never buffers more than 1 MiB plus one received chunk.
+        Returns ``None`` when a rejection was already sent.
+        """
         content_length = next(
             (
                 value
@@ -103,30 +111,104 @@ class _TaskFloreRequestGuard:
                 await self._reject(
                     send, 413, b'{"detail":"Inference request body is too large"}'
                 )
-                return
+                return None
         except ValueError:
             pass
 
+        chunks: list[bytes] = []
         received = 0
-
-        class _BodyTooLarge(Exception):
-            pass
-
-        async def limited_receive():
-            nonlocal received
+        more_body = True
+        while more_body:
             message = await receive()
-            if message.get("type") == "http.request":
-                received += len(message.get("body", b""))
-                if received > self._MAX_BODY_BYTES:
-                    raise _BodyTooLarge
-            return message
+            if message.get("type") == "http.disconnect":
+                return None
+            if message.get("type") != "http.request":
+                continue
+            body = message.get("body", b"")
+            received += len(body)
+            if received > self._MAX_BODY_BYTES:
+                await self._reject(
+                    send, 413, b'{"detail":"Inference request body is too large"}'
+                )
+                return None
+            if body:
+                chunks.append(body)
+            more_body = bool(message.get("more_body", False))
+        return b"".join(chunks)
 
-        try:
-            await self.app(scope, limited_receive, send)
-        except _BodyTooLarge:
-            await self._reject(
-                send, 413, b'{"detail":"Inference request body is too large"}'
-            )
+    def _authorized(self, scope) -> bool:  # noqa: ANN001
+        from ultron.server.auth_middleware import is_bearer_authorized
+
+        headers = {
+            key.decode("latin-1"): value.decode("latin-1")
+            for key, value in scope.get("headers", [])
+        }
+        return is_bearer_authorized(headers, self._api_key)
+
+    def _rate_limited(self, scope) -> bool:  # noqa: ANN001
+        client = scope.get("client")
+        client_key = str(client[0]) if client else "unknown"
+        now = time.monotonic()
+        with self._lock:
+            recent = [
+                stamp
+                for stamp in self._recent.get(client_key, [])
+                if now - stamp < 60.0
+            ]
+            if len(recent) >= self._MAX_REQUESTS_PER_MINUTE:
+                return True
+            recent.append(now)
+            self._recent[client_key] = recent
+            if len(self._recent) > 2048:
+                self._recent = {
+                    key: [stamp for stamp in stamps if now - stamp < 60.0]
+                    for key, stamps in self._recent.items()
+                    if any(now - stamp < 60.0 for stamp in stamps)
+                }
+        return False
+
+    async def __call__(self, scope, receive, send) -> None:  # noqa: ANN001
+        if scope.get("type") != "http":
+            await self.app(scope, receive, send)
+            return
+
+        send = self._header_writing_send(send)
+        path = scope.get("path")
+        method = scope.get("method")
+
+        if path == "/health" and method in ("GET", "HEAD"):
+            await self.app(scope, receive, send)
+            return
+
+        if not self._authorized(scope):
+            await self._reject(send, 401, b'{"detail":"Invalid API key"}')
+            return
+
+        if not (path == self._RATE_LIMITED_PATH and method == "POST"):
+            await self.app(scope, receive, send)
+            return
+
+        if self._rate_limited(scope):
+            await self._reject(send, 429, b'{"detail":"Inference rate limit exceeded"}')
+            return
+
+        buffered = await self._read_bounded_body(scope, receive, send)
+        if buffered is None:
+            return
+        body_sent = False
+
+        async def replay_receive():
+            nonlocal body_sent
+            if not body_sent:
+                body_sent = True
+                return {
+                    "type": "http.request",
+                    "body": buffered,
+                    "more_body": False,
+                }
+            return await receive()
+
+        await self.app(scope, replay_receive, send)
 
 
 def _restore_sendblue_bindings(app: FastAPI) -> None:
@@ -278,6 +360,7 @@ def create_app(
     cors_origins: list[str] | None = None,
     taskflore_mode: bool = False,
     taskflore_model: str = "",
+    taskflore_max_inference_seconds: float | None = None,
 ) -> FastAPI:
     """Create and configure the FastAPI application.
 
@@ -296,14 +379,22 @@ def create_app(
     config:
         Optional UltronConfig for other settings.
     """
+    taskflore_inference_seconds: float | None = None
     if taskflore_mode:
-        if len(api_key.strip()) < 32:
+        if len(api_key.strip()) < MIN_API_KEY_CHARS:
             raise ValueError(
                 "TaskFlore mode requires an API key of at least 32 characters"
             )
+        taskflore_inference_seconds = resolve_max_inference_seconds(
+            taskflore_max_inference_seconds
+        )
         if not taskflore_model or taskflore_model != model or engine_name != "cloud":
             raise ValueError(
                 "TaskFlore mode requires an explicit cloud model and engine"
+            )
+        if resolve_taskflore_provider(taskflore_model) is None:
+            raise ValueError(
+                "TaskFlore mode requires a model with a recognized cloud provider"
             )
         from ultron.engine.multi import MultiEngine
 
@@ -335,8 +426,10 @@ def create_app(
         channel_bridge = None
         speech_backend = None
     original_engine = engine
-    security_enabled = config is not None and getattr(
-        getattr(config, "security", None), "enabled", False
+    security_enabled = (
+        not taskflore_mode
+        and config is not None
+        and getattr(getattr(config, "security", None), "enabled", False)
     )
     if security_enabled:
         if bus is None:
@@ -386,6 +479,10 @@ def create_app(
         title="Ultron API",
         description="OpenAI-compatible API server for Ultron",
         version="0.1.0",
+        docs_url=None if taskflore_mode else "/docs",
+        redoc_url=None if taskflore_mode else "/redoc",
+        openapi_url=None if taskflore_mode else "/openapi.json",
+        redirect_slashes=not taskflore_mode,
     )
 
     from fastapi.middleware.cors import CORSMiddleware
@@ -417,6 +514,9 @@ def create_app(
         ]
     # Defense in depth: a literal "*" with credentials is unsafe. Refuse it.
     _origins = [o for o in _origins if o != "*"]
+    # TaskFlore is a server-to-server inference boundary; browsers never call it.
+    if taskflore_mode:
+        _origins = []
     # Store dependencies in app state
     app.state.engine = engine
     app.state.model = model
@@ -455,6 +555,10 @@ def create_app(
     app.state.api_key = api_key
     app.state.taskflore_mode = taskflore_mode
     app.state.taskflore_model = taskflore_model
+    app.state.taskflore_max_inference_seconds = taskflore_inference_seconds
+    # Strong references to deadline-abandoned inference tasks so asyncio does
+    # not garbage-collect a still-unwinding worker before it completes.
+    app.state._taskflore_inflight: set[asyncio.Future] = set()
 
     @app.on_event("shutdown")
     async def _shutdown_managed_runtime() -> None:
@@ -647,52 +751,63 @@ def create_app(
         include_all_routes(app)
         _restore_sendblue_bindings(app)
 
-    # Add security headers middleware
-    try:
-        from ultron.server.middleware import create_security_middleware
+    if not taskflore_mode:
+        # Add security headers middleware (the TaskFlore guard below supplies
+        # the minimal no-store/no-sniff headers for the inference surface).
+        try:
+            from ultron.server.middleware import create_security_middleware
 
-        middleware_cls = create_security_middleware()
-        if middleware_cls is not None:
-            app.add_middleware(middleware_cls)
-    except Exception as exc:
-        logger.debug("Security middleware init skipped: %s", exc)
+            middleware_cls = create_security_middleware()
+            if middleware_cls is not None:
+                app.add_middleware(middleware_cls)
+        except Exception as exc:
+            logger.debug("Security middleware init skipped: %s", exc)
 
-    # Per-request user time zone for prompts (X-OpenJarvis-Timezone)
-    from ultron.server.timezone_middleware import TimezoneMiddleware
+        # Per-request user time zone for prompts (X-OpenJarvis-Timezone)
+        from ultron.server.timezone_middleware import TimezoneMiddleware
 
-    app.add_middleware(TimezoneMiddleware)
+        app.add_middleware(TimezoneMiddleware)
+    else:
+        app.add_middleware(_TaskFloreRequestGuard, api_key=api_key)
 
-    if taskflore_mode:
-        app.add_middleware(_TaskFloreRequestGuard)
-
-    # API key authentication middleware
-    if api_key or taskflore_mode:
+    # API key authentication middleware for the desktop server. TaskFlore
+    # mode authenticates inside _TaskFloreRequestGuard instead, so rejected
+    # callers get the uniform 401 response and never reach route matching.
+    if not taskflore_mode and api_key:
         try:
             from ultron.server.auth_middleware import AuthMiddleware
 
-            app.add_middleware(
-                AuthMiddleware, api_key=api_key, require_api_key=taskflore_mode
-            )
+            app.add_middleware(AuthMiddleware, api_key=api_key)
         except Exception as exc:
             logger.debug("Auth middleware init skipped: %s", exc)
 
     # Requests from off this PC (the paired phone via Tailscale) need the
     # phone key. Inside CORS, so preflights are answered before this runs.
-    from ultron import phone_link
+    # TaskFlore mode is bound to loopback and authenticated with its own API
+    # key, so the Tailscale pairing key is not part of that boundary (and a
+    # non-loopback Host header already fails the loopback-only bind).
+    if not taskflore_mode:
+        from ultron import phone_link
 
-    app.add_middleware(phone_link.guard_middleware)
+        app.add_middleware(phone_link.guard_middleware)
 
     # Register CORS last so it is the outermost middleware. In addition to
     # handling preflights, this ensures browser clients can read 401 responses
     # produced directly by AuthMiddleware instead of seeing an opaque CORS
     # network error.
-    app.add_middleware(
-        CORSMiddleware,
-        allow_origins=_origins,
-        allow_credentials=True,
-        allow_methods=["*"],
-        allow_headers=["*"],
-    )
+    if taskflore_mode:
+        # TaskFlore is a server-to-server inference boundary served on
+        # 127.0.0.1. There is no browser-facing surface, so CORS headers are
+        # never advertised.
+        pass
+    else:
+        app.add_middleware(
+            CORSMiddleware,
+            allow_origins=_origins,
+            allow_credentials=True,
+            allow_methods=["*"],
+            allow_headers=["*"],
+        )
 
     # Mount webhook routes (always — SendBlue may be configured dynamically)
     if webhook_config and not taskflore_mode:

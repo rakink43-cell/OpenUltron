@@ -15,6 +15,8 @@ from fastapi.responses import StreamingResponse
 
 from ultron.core.paths import get_config_dir
 from ultron.core.types import Message, Role, ToolCall
+from ultron.engine._base import EngineTimeoutError, is_timeout_error
+from ultron.engine.deadline import inference_deadline
 from ultron.server.model_capabilities import is_embed_only_model
 from ultron.server.models import (
     ChatCompletionChunk,
@@ -29,6 +31,7 @@ from ultron.server.models import (
     StreamChoice,
     UsageInfo,
 )
+from ultron.server.taskflore_policy import MAX_OUTPUT_TOKENS, MAX_RESPONSE_BYTES
 
 router = APIRouter()
 
@@ -70,6 +73,7 @@ def _ensure_identity_prompt(messages: list[Message], app_config) -> list[Message
     """
     if app_config is False:
         return messages
+
     def _is_caller_system_prompt(m: Message) -> bool:
         return m.role == Role.SYSTEM and not m.metadata.get("memory_context")
 
@@ -144,6 +148,7 @@ def _ensure_identity_prompt(messages: list[Message], app_config) -> list[Message
 async def chat_completions(request_body: ChatCompletionRequest, request: Request):
     """Handle chat completion requests (streaming and non-streaming)."""
     taskflore_mode = bool(getattr(request.app.state, "taskflore_mode", False))
+    taskflore_seconds: float | None = None
     if taskflore_mode:
         allowed_model = getattr(request.app.state, "taskflore_model", "")
         if not allowed_model or request_body.model != allowed_model:
@@ -158,9 +163,19 @@ async def chat_completions(request_body: ChatCompletionRequest, request: Request
                 status_code=400,
                 detail="Streaming is disabled in TaskFlore mode",
             )
+        if not request_body.messages:
+            raise HTTPException(
+                status_code=400,
+                detail="At least one message is required",
+            )
+        taskflore_seconds = getattr(
+            request.app.state, "taskflore_max_inference_seconds", None
+        )
 
     if taskflore_mode:
-        request_body.max_tokens = max(1, min(request_body.max_tokens, 4096))
+        request_body.max_tokens = max(
+            1, min(request_body.max_tokens, MAX_OUTPUT_TOKENS)
+        )
     engine = request.app.state.engine
     agent = getattr(request.app.state, "agent", None)
     model = request_body.model
@@ -247,14 +262,15 @@ async def chat_completions(request_body: ChatCompletionRequest, request: Request
                 exc_info=True,
             )
 
-    # Run complexity analysis on the last user message
+    # Run complexity analysis on the last user message (desktop server only;
+    # TaskFlore mode sends exactly the caller's request parameters).
     complexity_info = None
     query_text_for_complexity = ""
     for m in reversed(request_body.messages):
         if m.role == "user" and m.content:
             query_text_for_complexity = m.content
             break
-    if query_text_for_complexity:
+    if query_text_for_complexity and not taskflore_mode:
         try:
             from ultron.learning.routing.complexity import (
                 adjust_tokens_for_model,
@@ -274,9 +290,7 @@ async def chat_completions(request_body: ChatCompletionRequest, request: Request
             # Bump max_tokens when complexity suggests more than what
             # the client requested — never reduce below the request value.
             if suggested > request_body.max_tokens:
-                request_body.max_tokens = (
-                    min(suggested, 4096) if taskflore_mode else suggested
-                )
+                request_body.max_tokens = suggested
         except Exception:
             logging.getLogger("ultron.server").debug(
                 "Complexity analysis failed",
@@ -304,7 +318,8 @@ async def chat_completions(request_body: ChatCompletionRequest, request: Request
                 app_config=config,
                 bus=None if taskflore_mode else getattr(request.app.state, "bus", None),
                 memory_service=(
-                    None if taskflore_mode
+                    None
+                    if taskflore_mode
                     else getattr(request.app.state, "memory_service", None)
                 ),
             )
@@ -315,14 +330,16 @@ async def chat_completions(request_body: ChatCompletionRequest, request: Request
                 request_body,
                 complexity_info,
                 trace_store=(
-                    None if taskflore_mode
+                    None
+                    if taskflore_mode
                     else getattr(request.app.state, "trace_store", None)
                 ),
                 bus=None if taskflore_mode else getattr(request.app.state, "bus", None),
                 memory_service=(
-                None if taskflore_mode
-                else getattr(request.app.state, "memory_service", None)
-            ),
+                    None
+                    if taskflore_mode
+                    else getattr(request.app.state, "memory_service", None)
+                ),
             )
         return await _handle_stream(
             engine,
@@ -330,13 +347,15 @@ async def chat_completions(request_body: ChatCompletionRequest, request: Request
             request_body,
             complexity_info,
             trace_store=(
-                None if taskflore_mode
+                None
+                if taskflore_mode
                 else getattr(request.app.state, "trace_store", None)
             ),
             app_config=config,
             bus=None if taskflore_mode else getattr(request.app.state, "bus", None),
             memory_service=(
-                None if taskflore_mode
+                None
+                if taskflore_mode
                 else getattr(request.app.state, "memory_service", None)
             ),
         )
@@ -373,21 +392,85 @@ async def chat_completions(request_body: ChatCompletionRequest, request: Request
         )
     else:
         bus = getattr(request.app.state, "bus", None)
-        response = await asyncio.to_thread(
-            _handle_direct,
-            engine,
-            model,
-            request_body,
-            bus=None if taskflore_mode else bus,
-            complexity_info=complexity_info,
-            app_config=config,
-        )
+        if taskflore_mode:
+            if taskflore_seconds is None:
+                raise HTTPException(
+                    status_code=503,
+                    detail="Inference deadline is not configured",
+                )
+            # The deadline is enforced twice: this request stops waiting at
+            # the deadline, and the context variable gives the provider client
+            # the same absolute budget so it closes the upstream HTTP request
+            # when the deadline expires. The sync engine call runs on a worker
+            # thread, which Python cannot forcibly terminate; the tracked task
+            # lets it finish unwinding without blocking this response.
+            with inference_deadline(taskflore_seconds):
+                inference_task = asyncio.ensure_future(
+                    asyncio.to_thread(
+                        _handle_direct,
+                        engine,
+                        model,
+                        request_body,
+                        bus=None,
+                        complexity_info=complexity_info,
+                        app_config=False,
+                    )
+                )
+            inflight = getattr(request.app.state, "_taskflore_inflight", None)
+            if inflight is not None:
+                inflight.add(inference_task)
+            done, _pending = await asyncio.wait(
+                {inference_task}, timeout=taskflore_seconds
+            )
+            if inference_task not in done:
+                inference_task.cancel()
+                if inflight is not None:
+                    inflight.discard(inference_task)
+                logging.getLogger("ultron.server").warning(
+                    "TaskFlore inference deadline exceeded after %.3fs",
+                    taskflore_seconds,
+                )
+                raise HTTPException(
+                    status_code=504,
+                    detail="Inference deadline exceeded",
+                ) from None
+            if inflight is not None:
+                inflight.discard(inference_task)
+            try:
+                response = inference_task.result()
+            except Exception as exc:
+                timed_out = isinstance(exc, EngineTimeoutError) or is_timeout_error(exc)
+                # Never echo provider error text: upstream errors can contain
+                # credentials or prompt fragments.
+                logging.getLogger("ultron.server").warning(
+                    "TaskFlore inference failed: %s",
+                    type(exc).__name__,
+                )
+                if timed_out:
+                    raise HTTPException(
+                        status_code=504,
+                        detail="Inference deadline exceeded",
+                    ) from None
+                raise HTTPException(
+                    status_code=502,
+                    detail="Inference provider request failed",
+                ) from None
+        else:
+            response = await asyncio.to_thread(
+                _handle_direct,
+                engine,
+                model,
+                request_body,
+                bus=bus,
+                complexity_info=complexity_info,
+                app_config=config,
+            )
 
     if taskflore_mode:
         # Bound the complete serialized payload, not just assistant text.
         # This check runs before FastAPI sends any response bytes.
         response_bytes = len(response.model_dump_json().encode("utf-8"))
-        if response_bytes > 1_048_576:
+        if response_bytes > MAX_RESPONSE_BYTES:
             raise HTTPException(
                 status_code=502,
                 detail="Inference response exceeded the configured size limit",
@@ -1207,7 +1290,8 @@ async def list_models(request: Request) -> ModelListResponse:
         allowed_model = getattr(request.app.state, "taskflore_model", "")
         return ModelListResponse(
             data=[ModelObject(id=allowed_model, owned_by="taskflore")]
-            if allowed_model else []
+            if allowed_model
+            else []
         )
 
     from ultron.server.cloud_router import is_cloud_model, list_local_models

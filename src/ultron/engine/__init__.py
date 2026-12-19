@@ -12,7 +12,9 @@ import ultron.engine.openai_compat_engines  # noqa: F401
 from ultron.engine._base import (
     EngineConnectionError,
     EngineContextLengthError,
+    EngineTimeoutError,
     InferenceEngine,
+    is_timeout_error,
     looks_like_context_length_error,
     messages_to_dicts,
 )
@@ -41,10 +43,12 @@ _register_optional_engines()
 __all__ = [
     "EngineConnectionError",
     "EngineContextLengthError",
+    "EngineTimeoutError",
     "InferenceEngine",
     "discover_engines",
     "discover_models",
     "get_engine",
+    "is_timeout_error",
     "looks_like_context_length_error",
     "messages_to_dicts",
 ]

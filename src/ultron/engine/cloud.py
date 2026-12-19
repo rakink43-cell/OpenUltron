@@ -19,10 +19,13 @@ from ultron.core.registry import EngineRegistry
 from ultron.core.types import Message
 from ultron.engine._base import (
     EngineConnectionError,
+    EngineTimeoutError,
     InferenceEngine,
+    is_timeout_error,
     messages_to_dicts,
 )
 from ultron.engine._stubs import StreamChunk
+from ultron.engine.deadline import bounded_timeout, remaining_seconds
 
 logger = logging.getLogger(__name__)
 
@@ -257,17 +260,55 @@ def _is_unsupported_temperature_error(exc: Exception) -> bool:
     )
 
 
+def _deadline_client(client: Any) -> Any:
+    """Return *client* bounded by the active inference deadline, if any.
+
+    OpenAI/Anthropic SDK clients support ``with_options`` copies that keep the
+    configured credentials and share the underlying HTTP connection pool. A
+    deadline-bounded copy gets the remaining budget as its timeout and zero
+    retries, so an upstream request is actually closed when the budget runs
+    out instead of continuing in a background thread. Non-SDK clients (test
+    doubles, unknown wrappers) are returned unchanged.
+    """
+    remaining = remaining_seconds()
+    if remaining is None or client is None:
+        return client
+    if not type(client).__module__.startswith(("openai", "anthropic")):
+        return client
+    with_options = getattr(client, "with_options", None)
+    if not callable(with_options):
+        return client
+    try:
+        return with_options(timeout=max(remaining, 0.01), max_retries=0)
+    except Exception:
+        return client
+
+
+def _google_deadline_options(genai_types: Any) -> Any:
+    """Build Google HttpOptions carrying the active deadline, or ``None``."""
+    remaining = remaining_seconds()
+    if remaining is None:
+        return None
+    try:
+        return genai_types.HttpOptions(
+            timeout=max(int(remaining * 1000), 10),
+            retry_options=genai_types.HttpRetryOptions(attempts=1),
+        )
+    except Exception:
+        return None
+
+
 def _chat_completion_with_temperature_retry(
     client: Any,
     create_kwargs: Dict[str, Any],
 ) -> Any:
     """Invoke client.chat.completions.create, retrying without temperature on 400."""
     try:
-        return client.chat.completions.create(**create_kwargs)
+        return _deadline_client(client).chat.completions.create(**create_kwargs)
     except Exception as exc:
         if "temperature" in create_kwargs and _is_unsupported_temperature_error(exc):
             create_kwargs.pop("temperature", None)
-            return client.chat.completions.create(**create_kwargs)
+            return _deadline_client(client).chat.completions.create(**create_kwargs)
         raise
 
 
@@ -628,7 +669,7 @@ class CloudEngine(InferenceEngine):
             self._codex_client["url"],
             json=body,
             headers=headers,
-            timeout=120.0,
+            timeout=bounded_timeout(120.0),
         )
         elapsed = time.monotonic() - t0
         resp.raise_for_status()
@@ -798,8 +839,9 @@ class CloudEngine(InferenceEngine):
                     "name": "json_output",
                 }
 
+        client = _deadline_client(self._anthropic_client)
         t0 = time.monotonic()
-        resp = self._anthropic_client.messages.create(**create_kwargs)
+        resp = client.messages.create(**create_kwargs)
         elapsed = time.monotonic() - t0
 
         # Walk every block in resp.content. Anthropic returns several kinds:
@@ -965,6 +1007,10 @@ class CloudEngine(InferenceEngine):
                 config.response_mime_type = "application/json"
                 if response_format.schema:
                     config.response_schema = response_format.schema
+
+        http_options = _google_deadline_options(genai_types)
+        if http_options is not None:
+            config.http_options = http_options
 
         t0 = time.monotonic()
         resp = self._google_client.models.generate_content(
@@ -1285,21 +1331,28 @@ class CloudEngine(InferenceEngine):
             max_tokens=max_tokens,
             **kwargs,
         )
-        if _is_codex_model(model):
-            return self._generate_codex(messages, **kw)
-        if _is_openrouter_model(model):
-            return self._generate_openrouter(messages, **kw)
-        if _is_atlascloud_model(model):
-            return self._generate_atlascloud(messages, **kw)
-        if _is_minimax_model(model):
-            return self._generate_minimax(messages, **kw)
-        if _is_deepseek_model(model):
-            return self._generate_deepseek(messages, **kw)
-        if _is_anthropic_model(model):
-            return self._generate_anthropic(messages, **kw)
-        if _is_google_model(model):
-            return self._generate_google(messages, **kw)
-        return self._generate_openai(messages, **kw)
+        try:
+            if _is_codex_model(model):
+                return self._generate_codex(messages, **kw)
+            if _is_openrouter_model(model):
+                return self._generate_openrouter(messages, **kw)
+            if _is_atlascloud_model(model):
+                return self._generate_atlascloud(messages, **kw)
+            if _is_minimax_model(model):
+                return self._generate_minimax(messages, **kw)
+            if _is_deepseek_model(model):
+                return self._generate_deepseek(messages, **kw)
+            if _is_anthropic_model(model):
+                return self._generate_anthropic(messages, **kw)
+            if _is_google_model(model):
+                return self._generate_google(messages, **kw)
+            return self._generate_openai(messages, **kw)
+        except Exception as exc:
+            if remaining_seconds() is not None and is_timeout_error(exc):
+                raise EngineTimeoutError(
+                    "Provider call exceeded the inference deadline"
+                ) from exc
+            raise
 
     async def stream(
         self,
@@ -1378,7 +1431,7 @@ class CloudEngine(InferenceEngine):
                 self._codex_client["url"],
                 json=body,
                 headers=headers,
-                timeout=120.0,
+                timeout=bounded_timeout(120.0),
             ) as resp:
                 resp.raise_for_status()
                 async for line in resp.aiter_lines():
@@ -1453,7 +1506,8 @@ class CloudEngine(InferenceEngine):
             create_kwargs["extra_body"] = {"temperature": temperature}
         if system_text:
             create_kwargs["system"] = system_text
-        with self._anthropic_client.messages.stream(**create_kwargs) as stream:
+        client = _deadline_client(self._anthropic_client)
+        with client.messages.stream(**create_kwargs) as stream:
             for text in stream.text_stream:
                 yield text
 
@@ -1486,6 +1540,9 @@ class CloudEngine(InferenceEngine):
         )
         if system_text:
             config.system_instruction = system_text
+        http_options = _google_deadline_options(genai_types)
+        if http_options is not None:
+            config.http_options = http_options
 
         for chunk in self._google_client.models.generate_content_stream(
             model=model,
@@ -1568,6 +1625,9 @@ class CloudEngine(InferenceEngine):
         tools = kwargs.pop("tools", None)
         if tools:
             config.tools = [{"function_declarations": _convert_tools_to_google(tools)}]
+        http_options = _google_deadline_options(genai_types)
+        if http_options is not None:
+            config.http_options = http_options
 
         tool_call_count = 0
         stream_id = uuid.uuid4().hex
@@ -1919,7 +1979,8 @@ class CloudEngine(InferenceEngine):
             create_kwargs["tools"] = _convert_tools_to_anthropic(raw_tools)
         kwargs.pop("tool_choice", None)
 
-        with self._anthropic_client.messages.stream(**create_kwargs) as stream:
+        client = _deadline_client(self._anthropic_client)
+        with client.messages.stream(**create_kwargs) as stream:
             tool_index = -1
             for event in stream:
                 if event.type == "content_block_start":

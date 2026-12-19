@@ -27,6 +27,29 @@ def _api_keys_match(presented: str, expected: str) -> bool:
     return secrets.compare_digest(presented_bytes, expected_bytes)
 
 
+def is_bearer_authorized(headers, expected_key: str) -> bool:  # noqa: ANN001
+    """True when *headers* carry exactly ``Authorization: Bearer <expected_key>``.
+
+    ``headers`` may be a Starlette ``Headers`` mapping (case-insensitive ``get``)
+    or a plain dict with any header-name casing, such as a decoded ASGI scope.
+    Shared by the desktop ``AuthMiddleware`` and the TaskFlore request guard so
+    both compare keys the same constant-time way. An empty expected key never
+    authenticates anything.
+    """
+    if not expected_key.strip():
+        return False
+    auth = headers.get("Authorization", "")
+    if not auth and not hasattr(headers, "getlist"):
+        auth = next(
+            (value for key, value in headers.items() if key.lower() == "authorization"),
+            "",
+        )
+    if not auth:
+        return False
+    scheme, _, token = auth.partition(" ")
+    return scheme.lower() == "bearer" and _api_keys_match(token, expected_key)
+
+
 class AuthMiddleware(BaseHTTPMiddleware):
     """Validates ``Authorization: Bearer <key>`` on ``/v1/*`` and ``/api/*`` routes.
 

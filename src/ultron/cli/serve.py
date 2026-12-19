@@ -23,6 +23,12 @@ from ultron.intelligence import (
     merge_discovered_models,
     register_builtin_models,
 )
+from ultron.server.taskflore_policy import (
+    MAX_INFERENCE_SECONDS_ENV,
+    MIN_API_KEY_CHARS,
+    parse_max_inference_seconds,
+    resolve_taskflore_provider,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -189,24 +195,10 @@ def _resolve_server_model(
 
 def _taskflore_provider_for_model(model: str) -> str:
     """Resolve the cloud provider implied by a supported model namespace."""
-    lowered = model.lower()
-    if lowered.startswith("openrouter/"):
-        return "openrouter"
-    if lowered.startswith("atlascloud/"):
-        return "atlascloud"
-    if lowered.startswith("codex/"):
-        return "codex"
-    if "claude" in lowered:
-        return "anthropic"
-    if "gemini" in lowered:
-        return "google"
-    if lowered.startswith("minimax"):
-        return "minimax"
-    if lowered.startswith("deepseek"):
-        return "deepseek"
-    if lowered.startswith(("gpt-", "chatgpt-", "o1", "o3", "o4")):
-        return "openai"
-    raise click.ClickException("TaskFlore model has no recognized cloud provider")
+    provider = resolve_taskflore_provider(model)
+    if provider is None:
+        raise click.ClickException("TaskFlore model has no recognized cloud provider")
+    return provider
 
 
 @click.command()
@@ -251,34 +243,44 @@ def serve(
         )
         sys.exit(1)
 
+    config = load_config()
+    taskflore_mode = os.environ.get("TASKFLORE_MODE", "").strip().lower() in {
+        "1",
+        "true",
+        "yes",
+    }
+
     # Tool credentials saved through the browser UI live in the Ultron
     # credential store. Restore them before engines and tools are constructed
     # so availability checks and tool instances see the same environment.
-    inject_credentials()
-
-    config = load_config()
-    taskflore_mode = os.environ.get("TASKFLORE_MODE", "").strip().lower() in {
-        "1", "true", "yes"
-    }
+    # TaskFlore mode deliberately does not load unrelated tool credentials.
+    if not taskflore_mode:
+        inject_credentials()
 
     # Resolve host/port from CLI args or config
     bind_host = host or config.server.host
     bind_port = port if port is not None else config.server.port
     taskflore_api_key = ""
     taskflore_model = ""
+    taskflore_max_seconds: float | None = None
     if taskflore_mode:
         if bind_host != "127.0.0.1":
             raise click.ClickException(
                 "TaskFlore mode requires bind host exactly 127.0.0.1"
             )
-        taskflore_api_key = (
-            os.environ.get("TASKFLORE_API_KEY", "").strip()
-            or os.environ.get("OPENJARVIS_API_KEY", "").strip()
-        )
-        if len(taskflore_api_key) < 32:
+        # TaskFlore uses its own credential only. Never fall back to the
+        # interactive desktop server's OPENJARVIS_API_KEY.
+        taskflore_api_key = os.environ.get("TASKFLORE_API_KEY", "").strip()
+        if len(taskflore_api_key) < MIN_API_KEY_CHARS:
             raise click.ClickException(
                 "TaskFlore mode requires TASKFLORE_API_KEY (at least 32 characters)"
             )
+        try:
+            taskflore_max_seconds = parse_max_inference_seconds(
+                os.environ.get(MAX_INFERENCE_SECONDS_ENV)
+            )
+        except ValueError as exc:
+            raise click.ClickException(str(exc)) from exc
         if os.environ.get("TASKFLORE_CLOUD_CONSENT", "").strip() != "1":
             raise click.ClickException(
                 "Cloud inference is blocked until TASKFLORE_CLOUD_CONSENT=1 "
@@ -289,9 +291,7 @@ def serve(
         ).strip()
         if requested_engine != "cloud":
             raise click.ClickException("TaskFlore mode requires TASKFLORE_ENGINE=cloud")
-        taskflore_model = (
-            model_name or os.environ.get("TASKFLORE_MODEL", "")
-        ).strip()
+        taskflore_model = (model_name or os.environ.get("TASKFLORE_MODEL", "")).strip()
         allowed_model = os.environ.get("TASKFLORE_ALLOWED_MODEL", "").strip()
         if not taskflore_model or not allowed_model or taskflore_model != allowed_model:
             raise click.ClickException(
@@ -354,11 +354,19 @@ def serve(
         if not callable(health) or not health():
             raise click.ClickException("Configured cloud provider is unavailable")
 
-    # Apply security guardrails
-    from ultron.security import setup_security
+    # Apply security guardrails (desktop/server mode). TaskFlore is a
+    # transparent inference boundary: prompts and model output pass through
+    # unchanged, so the prompt-rewriting guardrails and desktop audit store are
+    # not installed in that mode.
+    if taskflore_mode:
+        from ultron.security import SecurityContext
 
-    sec = setup_security(config, engine, bus)
-    engine = sec.engine
+        sec = SecurityContext(engine=engine)
+    else:
+        from ultron.security import setup_security
+
+        sec = setup_security(config, engine, bus)
+        engine = sec.engine
 
     # If cloud API keys are set, prepare a cloud engine. We build the
     # MultiEngine after local discovery so healthy local fallbacks such as
@@ -386,26 +394,29 @@ def serve(
         except Exception as exc:
             logger.debug("Cloud engine init failed: %s", exc)
 
-    # Wrap engine with InstrumentedEngine for telemetry recording
-    try:
-        from ultron.telemetry.instrumented_engine import InstrumentedEngine
-
-        energy_mon = None
+    # Wrap engine with InstrumentedEngine for telemetry recording. TaskFlore
+    # mode records no local telemetry and starts no background samplers, so the
+    # configured cloud engine is served directly.
+    if not taskflore_mode:
         try:
-            from ultron.telemetry.energy_monitor import create_energy_monitor
+            from ultron.telemetry.instrumented_engine import InstrumentedEngine
 
-            energy_mon = create_energy_monitor()
-            if energy_mon is not None:
-                console.print(
-                    f"  Energy: [cyan]{energy_mon.vendor().value}[/cyan] "
-                    f"({energy_mon.energy_method()})"
-                )
+            energy_mon = None
+            try:
+                from ultron.telemetry.energy_monitor import create_energy_monitor
+
+                energy_mon = create_energy_monitor()
+                if energy_mon is not None:
+                    console.print(
+                        f"  Energy: [cyan]{energy_mon.vendor().value}[/cyan] "
+                        f"({energy_mon.energy_method()})"
+                    )
+            except Exception as exc:
+                logger.debug("Energy monitor creation failed: %s", exc)
+
+            engine = InstrumentedEngine(engine, bus, energy_monitor=energy_mon)
         except Exception as exc:
-            logger.debug("Energy monitor creation failed: %s", exc)
-
-        engine = InstrumentedEngine(engine, bus, energy_monitor=energy_mon)
-    except Exception as exc:
-        logger.debug("Engine instrumentation failed: %s", exc)
+            logger.debug("Engine instrumentation failed: %s", exc)
 
     # Discover models
     all_engines = [] if taskflore_mode else discover_engines(config)
@@ -429,15 +440,21 @@ def serve(
         merge_discovered_models(engine_name, all_models[engine_name])
 
     # Resolve model
-    configured_model = taskflore_model if taskflore_mode else (
-        model_name or config.server.model or config.intelligence.default_model
+    configured_model = (
+        taskflore_model
+        if taskflore_mode
+        else (model_name or config.server.model or config.intelligence.default_model)
     )
-    model_name = taskflore_model if taskflore_mode else _resolve_server_model(
-        model_name,
-        config=config,
-        engine_name=engine_name,
-        engine=engine,
-        all_models=all_models,
+    model_name = (
+        taskflore_model
+        if taskflore_mode
+        else _resolve_server_model(
+            model_name,
+            config=config,
+            engine_name=engine_name,
+            engine=engine,
+            all_models=all_models,
+        )
     )
     if configured_model and model_name and model_name != configured_model:
         console.print(
@@ -460,25 +477,22 @@ def serve(
     # explicit memory_* tools with a null backend. Built before the scheduler so
     # AgentExecutor can reuse it.
     memory_backend = None
-    try:
-        if taskflore_mode:
-            raise StopIteration
-        from ultron.core.registry import MemoryRegistry
-        from ultron.tools import storage
+    if not taskflore_mode:
+        try:
+            from ultron.core.registry import MemoryRegistry
+            from ultron.tools import storage
 
-        storage.ensure_backends()
+            storage.ensure_backends()
 
-        mem_key = config.memory.default_backend
-        if MemoryRegistry.contains(mem_key):
-            memory_backend = MemoryRegistry.create(
-                mem_key,
-                db_path=config.memory.db_path,
-            )
-            console.print("  Memory:    [cyan]active[/cyan]")
-    except StopIteration:
-        memory_backend = None
-    except Exception as exc:
-        logger.debug("Memory backend init failed: %s", exc)
+            mem_key = config.memory.default_backend
+            if MemoryRegistry.contains(mem_key):
+                memory_backend = MemoryRegistry.create(
+                    mem_key,
+                    db_path=config.memory.db_path,
+                )
+                console.print("  Memory:    [cyan]active[/cyan]")
+        except Exception as exc:
+            logger.debug("Memory backend init failed: %s", exc)
 
     # Resolve agent
     agent = None
@@ -490,18 +504,15 @@ def serve(
     resolved_tools: list = []
     managed_mcp_tools: list = []
     mcp_clients: list = []
-    try:
-        if taskflore_mode:
-            raise StopIteration
-        from ultron.mcp.loader import load_mcp_tools_from_config
+    if not taskflore_mode:
+        try:
+            from ultron.mcp.loader import load_mcp_tools_from_config
 
-        managed_mcp_tools, mcp_clients = load_mcp_tools_from_config(
-            config.tools.mcp, config_dir=config._config_dir
-        )
-    except StopIteration:
-        managed_mcp_tools, mcp_clients = [], []
-    except Exception as exc:
-        logger.warning("Managed-agent MCP tools failed to load: %s", exc)
+            managed_mcp_tools, mcp_clients = load_mcp_tools_from_config(
+                config.tools.mcp, config_dir=config._config_dir
+            )
+        except Exception as exc:
+            logger.warning("Managed-agent MCP tools failed to load: %s", exc)
 
     if agent_key and not taskflore_mode:
         try:
@@ -659,43 +670,37 @@ def serve(
 
     # Set up speech backend
     speech_backend = None
-    try:
-        if taskflore_mode:
-            raise StopIteration
-        from ultron.speech._discovery import get_speech_backend
+    if not taskflore_mode:
+        try:
+            from ultron.speech._discovery import get_speech_backend
 
-        speech_backend = get_speech_backend(config)
-        if speech_backend:
-            console.print(f"  Speech: [cyan]{speech_backend.backend_id}[/cyan]")
-    except StopIteration:
-        speech_backend = None
-    except Exception as exc:
-        logger.debug("Speech backend discovery failed: %s", exc)
+            speech_backend = get_speech_backend(config)
+            if speech_backend:
+                console.print(f"  Speech: [cyan]{speech_backend.backend_id}[/cyan]")
+        except Exception as exc:
+            logger.debug("Speech backend discovery failed: %s", exc)
 
     # Create app
     from ultron.server.app import create_app
 
     # Automatic long-term memory service (background fact extraction).
     memory_service = None
-    try:
-        if taskflore_mode:
-            raise StopIteration
-        from ultron.memory import build_memory_service
+    if not taskflore_mode:
+        try:
+            from ultron.memory import build_memory_service
 
-        memory_service = build_memory_service(
-            config,
-            engine,
-            model_name,
-            event_bus=bus,
-        )
-        if memory_service is not None:
-            memory_service.start()
-            console.print("  Memory svc: [cyan]active[/cyan]")
-    except StopIteration:
-        memory_service = None
-    except Exception as exc:
-        logger.debug("Memory service init failed: %s", exc)
-        memory_service = None
+            memory_service = build_memory_service(
+                config,
+                engine,
+                model_name,
+                event_bus=bus,
+            )
+            if memory_service is not None:
+                memory_service.start()
+                console.print("  Memory svc: [cyan]active[/cyan]")
+        except Exception as exc:
+            logger.debug("Memory service init failed: %s", exc)
+            memory_service = None
 
     # Set up agent manager
     agent_manager = None
@@ -820,7 +825,7 @@ def serve(
         if taskflore_mode
         else _os.environ.get("OPENJARVIS_API_KEY", "")
     )
-    if not api_key:
+    if not api_key and not taskflore_mode:
         try:
             import tomllib
 
@@ -902,6 +907,8 @@ def serve(
         webhook_config=webhook_config,
         cors_origins=cors_origins,
         taskflore_mode=taskflore_mode,
+        taskflore_model=taskflore_model,
+        taskflore_max_inference_seconds=taskflore_max_seconds,
     )
 
     console.print(

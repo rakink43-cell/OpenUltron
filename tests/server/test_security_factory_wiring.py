@@ -279,7 +279,6 @@ def test_factory_rejects_invalid_enabled_policy_in_every_profile(tmp_path, profi
         create_app(MagicMock(), "model", config=config)
 
 
-
 def test_taskflore_factory_requires_api_key() -> None:
     with pytest.raises(ValueError, match="requires an API key"):
         create_app(MagicMock(), "model", taskflore_mode=True)
@@ -290,12 +289,12 @@ def test_taskflore_factory_is_inference_only_and_authenticates() -> None:
 
     app = create_app(
         SimpleNamespace(engine_id="cloud"),
-        "allowlisted-model",
+        "gpt-4o-mini",
         config=_runtime_config(),
         engine_name="cloud",
         api_key="k" * 40,
         taskflore_mode=True,
-        taskflore_model="allowlisted-model",
+        taskflore_model="gpt-4o-mini",
     )
     paths = {route.path for route in app.routes if hasattr(route, "path")}
     assert "/v1/chat/completions" in paths
@@ -304,32 +303,41 @@ def test_taskflore_factory_is_inference_only_and_authenticates() -> None:
     assert "/v1/models/pull" not in paths
     client = TestClient(app)
     payload = {
-        "model": "allowlisted-model",
+        "model": "gpt-4o-mini",
         "messages": [{"role": "user", "content": "hello"}],
     }
     assert client.post("/v1/chat/completions", json=payload).status_code == 401
     headers = {"Authorization": f"Bearer {'k' * 40}"}
     wrong_model = {**payload, "model": "unapproved-model"}
-    assert client.post(
-        "/v1/chat/completions", json=wrong_model, headers=headers
-    ).status_code == 400
+    assert (
+        client.post(
+            "/v1/chat/completions", json=wrong_model, headers=headers
+        ).status_code
+        == 400
+    )
     streaming = {**payload, "stream": True}
-    assert client.post(
-        "/v1/chat/completions", json=streaming, headers=headers
-    ).status_code == 400
+    assert (
+        client.post("/v1/chat/completions", json=streaming, headers=headers).status_code
+        == 400
+    )
     with_tools = {
         **payload,
-        "tools": [{
-            "type": "function",
-            "function": {"name": "unsafe", "parameters": {"type": "object"}},
-        }],
+        "tools": [
+            {
+                "type": "function",
+                "function": {"name": "unsafe", "parameters": {"type": "object"}},
+            }
+        ],
     }
-    assert client.post(
-        "/v1/chat/completions", json=with_tools, headers=headers
-    ).status_code == 400
+    assert (
+        client.post(
+            "/v1/chat/completions", json=with_tools, headers=headers
+        ).status_code
+        == 400
+    )
     listed = client.get("/v1/models", headers=headers)
     assert listed.status_code == 200
-    assert [item["id"] for item in listed.json()["data"]] == ["allowlisted-model"]
+    assert [item["id"] for item in listed.json()["data"]] == ["gpt-4o-mini"]
     assert client.get("/health").json() == {"status": "ok"}
 
 
@@ -338,12 +346,12 @@ def test_taskflore_rejects_oversized_inference_request() -> None:
 
     app = create_app(
         SimpleNamespace(engine_id="cloud"),
-        "allowlisted-model",
+        "gpt-4o-mini",
         config=_runtime_config(),
         engine_name="cloud",
         api_key="k" * 40,
         taskflore_mode=True,
-        taskflore_model="allowlisted-model",
+        taskflore_model="gpt-4o-mini",
     )
     client = TestClient(app)
     response = client.post(
@@ -355,7 +363,6 @@ def test_taskflore_rejects_oversized_inference_request() -> None:
         },
     )
     assert response.status_code == 413
-
 
 
 def test_taskflore_rejects_oversized_inference_response() -> None:
@@ -373,18 +380,18 @@ def test_taskflore_rejects_oversized_inference_response() -> None:
 
     app = create_app(
         _LargeResponseEngine(),
-        "allowlisted-model",
+        "gpt-4o-mini",
         config=_runtime_config(),
         engine_name="cloud",
         api_key="k" * 40,
         taskflore_mode=True,
-        taskflore_model="allowlisted-model",
+        taskflore_model="gpt-4o-mini",
     )
     client = TestClient(app)
     response = client.post(
         "/v1/chat/completions",
         json={
-            "model": "allowlisted-model",
+            "model": "gpt-4o-mini",
             "messages": [{"role": "user", "content": "hello"}],
         },
         headers={"Authorization": f"Bearer {'k' * 40}"},
@@ -395,17 +402,18 @@ def test_taskflore_rejects_oversized_inference_response() -> None:
 
 def test_taskflore_applies_per_client_rate_limit(monkeypatch) -> None:
     from fastapi.testclient import TestClient
+
     from ultron.server.app import _TaskFloreRequestGuard
 
     monkeypatch.setattr(_TaskFloreRequestGuard, "_MAX_REQUESTS_PER_MINUTE", 1)
     app = create_app(
         SimpleNamespace(engine_id="cloud"),
-        "allowlisted-model",
+        "gpt-4o-mini",
         config=_runtime_config(),
         engine_name="cloud",
         api_key="k" * 40,
         taskflore_mode=True,
-        taskflore_model="allowlisted-model",
+        taskflore_model="gpt-4o-mini",
     )
     client = TestClient(app)
     headers = {"Authorization": f"Bearer {'k' * 40}"}
@@ -413,9 +421,10 @@ def test_taskflore_applies_per_client_rate_limit(monkeypatch) -> None:
         "model": "not-allowed",
         "messages": [{"role": "user", "content": "hello"}],
     }
-    assert client.post(
-        "/v1/chat/completions", json=payload, headers=headers
-    ).status_code == 400
+    assert (
+        client.post("/v1/chat/completions", json=payload, headers=headers).status_code
+        == 400
+    )
     limited = client.post("/v1/chat/completions", json=payload, headers=headers)
     assert limited.status_code == 429
     assert limited.headers["retry-after"] == "60"
