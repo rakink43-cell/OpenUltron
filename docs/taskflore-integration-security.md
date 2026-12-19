@@ -107,8 +107,26 @@ different users can submit prompts.
 ## Remaining hardening before production
 
 The current TaskFlore mode is a partial security boundary, not yet production
-approved. Remaining work includes an enforced request-body byte limit, a
-per-client rate limit, bounded end-to-end inference deadlines, and explicit
-stream cancellation/response-size enforcement. The CloudEngine currently has
-its own provider request timeout, and TaskFlore caps requested output at 4096
-tokens, but these do not replace the full acceptance criteria above.
+approved.
+
+Implemented controls:
+- Inference request bodies are limited to 1 MiB, including chunked requests.
+- Inference requests are rate-limited per client IP (600 requests/minute).
+- Requested output is capped at 4096 tokens.
+- The complete serialized non-streaming response is limited to 1 MiB; larger
+  responses fail with HTTP 502 before any response payload is sent.
+- Streaming is explicitly rejected in TaskFlore mode. This avoids an
+  unbounded SSE response path until cancellation and streaming byte limits
+  can be enforced reliably.
+
+Remaining before production:
+- A strict end-to-end inference deadline with reliable upstream cancellation.
+  The provider client's own timeout is not an end-to-end deadline.
+- A product-level per-user cloud-consent workflow; the current environment
+  switch represents administrator consent only.
+- Automated test execution and a real authenticated provider inference test.
+- Verification that provider failures and timeout paths never trigger local
+  engine fallback.
+
+Do not treat the controls above as production approval or remove Ollama from
+TaskFlore until the full acceptance criteria and verification steps pass.
