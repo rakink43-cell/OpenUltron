@@ -235,10 +235,49 @@ def serve(
     inject_credentials()
 
     config = load_config()
+    taskflore_mode = os.environ.get("TASKFLORE_MODE", "").strip().lower() in {
+        "1", "true", "yes"
+    }
 
     # Resolve host/port from CLI args or config
     bind_host = host or config.server.host
     bind_port = port if port is not None else config.server.port
+    taskflore_api_key = ""
+    taskflore_model = ""
+    if taskflore_mode:
+        import ipaddress
+
+        try:
+            loopback = ipaddress.ip_address(bind_host).is_loopback
+        except ValueError:
+            loopback = bind_host == "localhost"
+        if not loopback:
+            raise click.ClickException("TaskFlore mode only permits 127.0.0.1/localhost")
+        taskflore_api_key = (
+            os.environ.get("TASKFLORE_API_KEY", "").strip()
+            or os.environ.get("OPENJARVIS_API_KEY", "").strip()
+        )
+        if len(taskflore_api_key) < 32:
+            raise click.ClickException(
+                "TaskFlore mode requires TASKFLORE_API_KEY (at least 32 characters)"
+            )
+        if os.environ.get("TASKFLORE_CLOUD_CONSENT", "").strip() != "1":
+            raise click.ClickException(
+                "Cloud inference is blocked until TASKFLORE_CLOUD_CONSENT=1 is explicitly set"
+            )
+        requested_engine = (engine_key or os.environ.get("TASKFLORE_ENGINE", "")).strip()
+        if requested_engine != "cloud":
+            raise click.ClickException("TaskFlore mode requires TASKFLORE_ENGINE=cloud")
+        taskflore_model = (
+            model_name or os.environ.get("TASKFLORE_MODEL", "")
+        ).strip()
+        allowed_model = os.environ.get("TASKFLORE_ALLOWED_MODEL", "").strip()
+        if not taskflore_model or not allowed_model or taskflore_model != allowed_model:
+            raise click.ClickException(
+                "Set TASKFLORE_MODEL and matching TASKFLORE_ALLOWED_MODEL explicitly"
+            )
+        engine_key = "cloud"
+        model_name = taskflore_model
 
     # Set up engine
     register_builtin_models()
@@ -246,7 +285,7 @@ def serve(
 
     # Set up telemetry
     telem_store = None
-    if config.telemetry.enabled:
+    if config.telemetry.enabled and not taskflore_mode:
         try:
             from pathlib import Path
 
@@ -274,6 +313,12 @@ def serve(
         sys.exit(1)
 
     engine_name, engine = resolved
+    if taskflore_mode:
+        if engine_name != "cloud":
+            raise click.ClickException("TaskFlore refused a non-cloud inference engine")
+        health = getattr(engine, "health", None)
+        if not callable(health) or not health():
+            raise click.ClickException("Configured cloud provider is unavailable")
 
     # Apply security guardrails
     from ultron.security import setup_security
@@ -292,7 +337,7 @@ def serve(
         or os.environ.get("GOOGLE_API_KEY")
         or os.environ.get("OPENROUTER_API_KEY")
     )
-    if _has_cloud and engine_name != "cloud":
+    if _has_cloud and engine_name != "cloud" and not taskflore_mode:
         try:
             from ultron.engine.cloud import CloudEngine
 
@@ -329,8 +374,8 @@ def serve(
         logger.debug("Engine instrumentation failed: %s", exc)
 
     # Discover models
-    all_engines = discover_engines(config)
-    all_models = discover_models(all_engines)
+    all_engines = [] if taskflore_mode else discover_engines(config)
+    all_models = {} if taskflore_mode else discover_models(all_engines)
     for ek, model_ids in all_models.items():
         merge_discovered_models(ek, model_ids)
 
@@ -338,10 +383,10 @@ def serve(
     for discovered_name, discovered_engine in all_engines:
         if discovered_name != engine_name:
             multi_entries.append((discovered_name, discovered_engine))
-    if cloud_engine is not None:
+    if cloud_engine is not None and not taskflore_mode:
         multi_entries.append(("cloud", cloud_engine))
 
-    if len(multi_entries) > 1:
+    if len(multi_entries) > 1 and not taskflore_mode:
         from ultron.engine.multi import MultiEngine
 
         engine = MultiEngine(multi_entries)
@@ -350,10 +395,10 @@ def serve(
         merge_discovered_models(engine_name, all_models[engine_name])
 
     # Resolve model
-    configured_model = (
+    configured_model = taskflore_model if taskflore_mode else (
         model_name or config.server.model or config.intelligence.default_model
     )
-    model_name = _resolve_server_model(
+    model_name = taskflore_model if taskflore_mode else _resolve_server_model(
         model_name,
         config=config,
         engine_name=engine_name,
@@ -382,6 +427,8 @@ def serve(
     # AgentExecutor can reuse it.
     memory_backend = None
     try:
+        if taskflore_mode:
+            raise StopIteration
         from ultron.core.registry import MemoryRegistry
         from ultron.tools import storage
 
@@ -394,6 +441,8 @@ def serve(
                 db_path=config.memory.db_path,
             )
             console.print("  Memory:    [cyan]active[/cyan]")
+    except StopIteration:
+        memory_backend = None
     except Exception as exc:
         logger.debug("Memory backend init failed: %s", exc)
 
@@ -408,15 +457,19 @@ def serve(
     managed_mcp_tools: list = []
     mcp_clients: list = []
     try:
+        if taskflore_mode:
+            raise StopIteration
         from ultron.mcp.loader import load_mcp_tools_from_config
 
         managed_mcp_tools, mcp_clients = load_mcp_tools_from_config(
             config.tools.mcp, config_dir=config._config_dir
         )
+    except StopIteration:
+        managed_mcp_tools, mcp_clients = [], []
     except Exception as exc:
         logger.warning("Managed-agent MCP tools failed to load: %s", exc)
 
-    if agent_key:
+    if agent_key and not taskflore_mode:
         try:
             import ultron.agents  # noqa: F401
             from ultron.core.registry import AgentRegistry
@@ -502,7 +555,7 @@ def serve(
 
     # Set up channel backend if enabled
     channel_bridge = None
-    if config.channel.enabled and config.channel.default_channel:
+    if not taskflore_mode and config.channel.enabled and config.channel.default_channel:
         try:
             from ultron.system import SystemBuilder
 
@@ -573,11 +626,15 @@ def serve(
     # Set up speech backend
     speech_backend = None
     try:
+        if taskflore_mode:
+            raise StopIteration
         from ultron.speech._discovery import get_speech_backend
 
         speech_backend = get_speech_backend(config)
         if speech_backend:
             console.print(f"  Speech: [cyan]{speech_backend.backend_id}[/cyan]")
+    except StopIteration:
+        speech_backend = None
     except Exception as exc:
         logger.debug("Speech backend discovery failed: %s", exc)
 
@@ -587,6 +644,8 @@ def serve(
     # Automatic long-term memory service (background fact extraction).
     memory_service = None
     try:
+        if taskflore_mode:
+            raise StopIteration
         from ultron.memory import build_memory_service
 
         memory_service = build_memory_service(
@@ -598,13 +657,15 @@ def serve(
         if memory_service is not None:
             memory_service.start()
             console.print("  Memory svc: [cyan]active[/cyan]")
+    except StopIteration:
+        memory_service = None
     except Exception as exc:
         logger.debug("Memory service init failed: %s", exc)
         memory_service = None
 
     # Set up agent manager
     agent_manager = None
-    if config.agent_manager.enabled:
+    if not taskflore_mode and config.agent_manager.enabled:
         try:
             from ultron.agents.manager import AgentManager
 
@@ -720,7 +781,7 @@ def serve(
     # --- Channel Gateway: API key, sessions, ChannelBridge ---
     import os as _os
 
-    api_key = _os.environ.get("OPENJARVIS_API_KEY", "")
+    api_key = taskflore_api_key if taskflore_mode else _os.environ.get("OPENJARVIS_API_KEY", "")
     if not api_key:
         try:
             import tomllib
@@ -802,6 +863,7 @@ def serve(
         api_key=api_key,
         webhook_config=webhook_config,
         cors_origins=cors_origins,
+        taskflore_mode=taskflore_mode,
     )
 
     console.print(
