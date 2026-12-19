@@ -50,16 +50,20 @@ def resolve_taskflore_provider(model: str) -> str | None:
     can reject a model that would not reach a single configured cloud provider
     before the server ever starts.
     """
+    # These three provider prefixes are case-sensitive in CloudEngine's
+    # dispatch predicates. Do not lowercase them here: doing so could accept
+    # an allowlisted model that CloudEngine would route to a different SDK.
+    if model.startswith("openrouter/"):
+        return "openrouter"
+    if model.startswith("atlascloud/"):
+        return "atlascloud"
+    if model.startswith("codex/"):
+        return "codex"
+
     lowered = model.lower()
     # Bare gpt-oss names are local Ollama tags despite the "gpt-" prefix.
     if lowered == "gpt-oss" or lowered.startswith(("gpt-oss:", "gpt-oss-")):
         return None
-    if lowered.startswith("openrouter/"):
-        return "openrouter"
-    if lowered.startswith("atlascloud/"):
-        return "atlascloud"
-    if lowered.startswith("codex/"):
-        return "codex"
     if "claude" in lowered:
         return "anthropic"
     if "gemini" in lowered:
