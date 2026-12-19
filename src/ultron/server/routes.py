@@ -166,6 +166,8 @@ async def chat_completions(request_body: ChatCompletionRequest, request: Request
         if request_body.tools:
             raise HTTPException(status_code=400, detail="Tool calling is disabled in TaskFlore mode")
 
+    if taskflore_mode:
+        request_body.max_tokens = max(1, min(request_body.max_tokens, 4096))
     engine = request.app.state.engine
     agent = getattr(request.app.state, "agent", None)
     model = request_body.model
@@ -277,7 +279,9 @@ async def chat_completions(request_body: ChatCompletionRequest, request: Request
             # Bump max_tokens when complexity suggests more than what
             # the client requested — never reduce below the request value.
             if suggested > request_body.max_tokens:
-                request_body.max_tokens = suggested
+                request_body.max_tokens = (
+                    min(suggested, 4096) if taskflore_mode else suggested
+                )
         except Exception:
             logging.getLogger("ultron.server").debug(
                 "Complexity analysis failed",
