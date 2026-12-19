@@ -373,11 +373,11 @@ async def chat_completions(request_body: ChatCompletionRequest, request: Request
     if not taskflore_mode:
         _remember_exchange(
             getattr(request.app.state, "memory_service", None),
-        query_text_for_complexity,
-        response,
-        bus=getattr(request.app.state, "bus", None),
-        source="server.chat",
-    )
+            query_text_for_complexity,
+            response,
+            bus=getattr(request.app.state, "bus", None),
+            source="server.chat",
+        )
     return response
 
 
