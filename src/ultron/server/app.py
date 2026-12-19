@@ -202,9 +202,13 @@ def create_app(
     """
     if taskflore_mode:
         if len(api_key.strip()) < 32:
-            raise ValueError("TaskFlore mode requires an API key of at least 32 characters")
+            raise ValueError(
+                "TaskFlore mode requires an API key of at least 32 characters"
+            )
         if not taskflore_model or taskflore_model != model or engine_name != "cloud":
-            raise ValueError("TaskFlore mode requires an explicit cloud model and engine")
+            raise ValueError(
+                "TaskFlore mode requires an explicit cloud model and engine"
+            )
         from ultron.engine.multi import MultiEngine
 
         current_engine = engine
@@ -218,7 +222,10 @@ def create_app(
             current_engine = getattr(
                 current_engine, "_inner", getattr(current_engine, "_engine", None)
             )
-        if current_engine is None or getattr(current_engine, "engine_id", None) != "cloud":
+        if (
+            current_engine is None
+            or getattr(current_engine, "engine_id", None) != "cloud"
+        ):
             raise ValueError("TaskFlore mode requires the Cloud inference engine")
         # Never retain caller-injected execution or memory surfaces.
         agent = None
