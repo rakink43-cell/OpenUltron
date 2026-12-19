@@ -220,6 +220,17 @@ def _wrap_create(orig: Callable[..., Any]) -> Callable[..., Any]:
     """
 
     def wrapped(self: Any, *args: Any, **kwargs: Any) -> Any:
+        # A caller with an active absolute inference deadline has already
+        # bounded the SDK request timeout and disabled SDK retries. Do not
+        # layer this process-wide retry/backoff loop on top: it can outlive
+        # the caller's deadline and keep a worker occupied after 504.
+        try:
+            from ultron.engine.deadline import remaining_seconds
+        except ImportError:
+            remaining_seconds = lambda: None
+        if remaining_seconds() is not None:
+            return orig(self, *args, **kwargs)
+
         client = getattr(self, "_client", None)
         local = client is not None and _is_local_endpoint(client)
         # Local vLLM calls bypass the per-org throttle (no rate limit) and
