@@ -279,9 +279,12 @@ def serve(
             )
         if os.environ.get("TASKFLORE_CLOUD_CONSENT", "").strip() != "1":
             raise click.ClickException(
-                "Cloud inference is blocked until TASKFLORE_CLOUD_CONSENT=1 is explicitly set"
+                "Cloud inference is blocked until TASKFLORE_CLOUD_CONSENT=1 "
+                "is explicitly set"
             )
-        requested_engine = (engine_key or os.environ.get("TASKFLORE_ENGINE", "")).strip()
+        requested_engine = (
+            engine_key or os.environ.get("TASKFLORE_ENGINE", "")
+        ).strip()
         if requested_engine != "cloud":
             raise click.ClickException("TaskFlore mode requires TASKFLORE_ENGINE=cloud")
         taskflore_model = (
@@ -294,7 +297,9 @@ def serve(
             )
         taskflore_provider = _taskflore_provider_for_model(taskflore_model)
         configured_provider = os.environ.get("TASKFLORE_PROVIDER", "").strip().lower()
-        consent_provider = os.environ.get("TASKFLORE_CONSENT_PROVIDER", "").strip().lower()
+        consent_provider = (
+            os.environ.get("TASKFLORE_CONSENT_PROVIDER", "").strip().lower()
+        )
         if configured_provider != taskflore_provider:
             raise click.ClickException(
                 "TASKFLORE_PROVIDER must match the selected model's provider"
@@ -808,7 +813,11 @@ def serve(
     # --- Channel Gateway: API key, sessions, ChannelBridge ---
     import os as _os
 
-    api_key = taskflore_api_key if taskflore_mode else _os.environ.get("OPENJARVIS_API_KEY", "")
+    api_key = (
+        taskflore_api_key
+        if taskflore_mode
+        else _os.environ.get("OPENJARVIS_API_KEY", "")
+    )
     if not api_key:
         try:
             import tomllib
