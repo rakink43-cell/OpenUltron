@@ -80,7 +80,7 @@ requires all of the following server-side settings:
   same provider. This confirms that task prompts leave the local machine for
   that provider; it is not a per-user consent UI.
 
-The service binds only to loopback in this mode. The TaskFlore app exposes only
+The service binds only to `127.0.0.1` in this mode. Start it with\n`ultron serve --host 127.0.0.1 --engine cloud --model gpt-4o-mini` after setting\nthe environment values above. The TaskFlore app exposes only
 `GET /health`, `GET /v1/models`, and `POST /v1/chat/completions`.
 Model listing returns only the configured allowlisted model. Agent, memory,
 MCP, tools, channels, dashboards, static UI, webhooks, trace persistence,
