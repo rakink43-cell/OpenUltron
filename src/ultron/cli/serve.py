@@ -267,8 +267,8 @@ def serve(
     taskflore_api_key = ""
     taskflore_model = ""
     if taskflore_mode:
-        if bind_host not in {"127.0.0.1", "localhost"}:
-            raise click.ClickException("TaskFlore mode requires bind host 127.0.0.1")
+        if bind_host != "127.0.0.1":
+            raise click.ClickException("TaskFlore mode requires bind host exactly 127.0.0.1")
         taskflore_api_key = (
             os.environ.get("TASKFLORE_API_KEY", "").strip()
             or os.environ.get("OPENJARVIS_API_KEY", "").strip()
