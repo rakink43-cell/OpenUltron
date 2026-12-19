@@ -281,7 +281,7 @@ def test_factory_rejects_invalid_enabled_policy_in_every_profile(tmp_path, profi
 
 
 def test_taskflore_factory_requires_api_key() -> None:
-    with pytest.raises(ValueError, match="requires a configured API key"):
+    with pytest.raises(ValueError, match="requires an API key"):
         create_app(MagicMock(), "model", taskflore_mode=True)
 
 
