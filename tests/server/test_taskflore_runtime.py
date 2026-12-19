@@ -409,6 +409,28 @@ class TestAuthenticationAndResponses:
         assert response.status_code == 502
         assert "size limit" in response.json()["detail"].lower()
 
+    def test_oversized_authenticated_request_consumes_rate_limit_slot(
+        self, monkeypatch
+    ):
+        from ultron.server.app import _TaskFloreRequestGuard
+
+        monkeypatch.setattr(_TaskFloreRequestGuard, "_MAX_REQUESTS_PER_MINUTE", 1)
+        client = TestClient(_app(_EchoEngine()))
+        oversized = client.post(
+            "/v1/chat/completions",
+            content=b"x" * (MAX_REQUEST_BYTES + 1),
+            headers={**AUTH, "Content-Type": "application/json"},
+        )
+        assert oversized.status_code == 413
+
+        # Rate limiting runs before body buffering to protect the body reader;
+        # the authenticated oversized POST has already consumed its slot.
+        limited = client.post(
+            "/v1/chat/completions", json=_payload(), headers=AUTH
+        )
+        assert limited.status_code == 429
+        assert limited.headers["retry-after"] == "60"
+
     def test_rate_limit_is_per_client(self, monkeypatch):
         from ultron.server.app import _TaskFloreRequestGuard
 
@@ -450,6 +472,7 @@ class TestDeadlineAndErrorHygiene:
         app = _app(_SlowEngine(), max_seconds=0.05)
 
         elapsed_box: list[float] = []
+        inflight_count_box: list[int] = []
 
         async def call():
             transport = httpx.ASGITransport(app=app)
@@ -462,6 +485,7 @@ class TestDeadlineAndErrorHygiene:
                 )
                 # Measure before loop shutdown, which joins worker threads.
                 elapsed_box.append(time.monotonic() - started)
+                inflight_count_box.append(len(app.state._taskflore_inflight))
                 return result
 
         with caplog.at_level(logging.WARNING, logger="ultron.server"):
@@ -470,6 +494,9 @@ class TestDeadlineAndErrorHygiene:
         assert response.status_code == 504
         assert response.json() == {"detail": "Inference deadline exceeded"}
         assert elapsed < 0.4
+        # The response has returned, but the synchronous worker is still
+        # running; its task must remain strongly referenced until it unwinds.
+        assert inflight_count_box == [1]
         assert "late-secret" not in response.text
         assert "sk-" not in caplog.text
         assert "late-secret" not in caplog.text
