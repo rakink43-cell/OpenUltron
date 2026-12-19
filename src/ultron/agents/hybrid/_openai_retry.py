@@ -224,10 +224,7 @@ def _wrap_create(orig: Callable[..., Any]) -> Callable[..., Any]:
         # bounded the SDK request timeout and disabled SDK retries. Do not
         # layer this process-wide retry/backoff loop on top: it can outlive
         # the caller's deadline and keep a worker occupied after 504.
-        try:
-            from ultron.engine.deadline import remaining_seconds
-        except ImportError:
-            remaining_seconds = lambda: None
+        from ultron.engine.deadline import remaining_seconds
         if remaining_seconds() is not None:
             return orig(self, *args, **kwargs)
 
