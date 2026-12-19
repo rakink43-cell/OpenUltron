@@ -110,9 +110,9 @@ different users can submit prompts.
    tracks the abandoned task until it unwinds, and never leaks its result.
 8. **Request and response limits.** Request bodies are limited to 1 MiB. Both
    `Content-Length` and chunked requests are buffered up to that limit by the
-   request guard and rejected with `413` before the app parses them (and before
-   rate-limit accounting consumes a slot for an oversized body that is rejected
-   after reading — rate limiting counts every authenticated inference POST).
+   request guard and rejected with `413` before the app parses them. Rate
+   limiting runs before body buffering, so an authenticated oversized inference
+   POST also consumes a rate-limit slot; this bounds repeated body-read work.
    The
    complete serialized non-streaming response is limited to 1 MiB; larger
    responses fail with `502` ("...size limit") before any payload is sent.
