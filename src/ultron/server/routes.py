@@ -345,7 +345,10 @@ async def chat_completions(request_body: ChatCompletionRequest, request: Request
             ),
             app_config=config,
             bus=None if taskflore_mode else getattr(request.app.state, "bus", None),
-            memory_service=None if taskflore_mode else getattr(request.app.state, "memory_service", None),
+            memory_service=(
+                None if taskflore_mode
+                else getattr(request.app.state, "memory_service", None)
+            ),
         )
 
     # Non-streaming: use agent if available, otherwise direct engine call.
