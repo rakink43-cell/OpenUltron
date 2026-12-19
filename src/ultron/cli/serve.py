@@ -187,6 +187,28 @@ def _resolve_server_model(
     return available[0] if available else ""
 
 
+def _taskflore_provider_for_model(model: str) -> str:
+    """Resolve the cloud provider implied by a supported model namespace."""
+    lowered = model.lower()
+    if lowered.startswith("openrouter/"):
+        return "openrouter"
+    if lowered.startswith("atlascloud/"):
+        return "atlascloud"
+    if lowered.startswith("codex/"):
+        return "codex"
+    if "claude" in lowered:
+        return "anthropic"
+    if "gemini" in lowered:
+        return "google"
+    if lowered.startswith("minimax"):
+        return "minimax"
+    if lowered.startswith("deepseek"):
+        return "deepseek"
+    if lowered.startswith(("gpt-", "chatgpt-", "o1", "o3", "o4")):
+        return "openai"
+    raise click.ClickException("TaskFlore model has no recognized cloud provider")
+
+
 @click.command()
 @click.option("--host", default=None, help="Bind address (default: config).")
 @click.option(
@@ -275,6 +297,17 @@ def serve(
         if not taskflore_model or not allowed_model or taskflore_model != allowed_model:
             raise click.ClickException(
                 "Set TASKFLORE_MODEL and matching TASKFLORE_ALLOWED_MODEL explicitly"
+            )
+        taskflore_provider = _taskflore_provider_for_model(taskflore_model)
+        configured_provider = os.environ.get("TASKFLORE_PROVIDER", "").strip().lower()
+        consent_provider = os.environ.get("TASKFLORE_CONSENT_PROVIDER", "").strip().lower()
+        if configured_provider != taskflore_provider:
+            raise click.ClickException(
+                "TASKFLORE_PROVIDER must match the selected model's provider"
+            )
+        if consent_provider != taskflore_provider:
+            raise click.ClickException(
+                "Cloud consent must explicitly name the same TASKFLORE_CONSENT_PROVIDER"
             )
         engine_key = "cloud"
         model_name = taskflore_model
