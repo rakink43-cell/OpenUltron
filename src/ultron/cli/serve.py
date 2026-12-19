@@ -267,14 +267,8 @@ def serve(
     taskflore_api_key = ""
     taskflore_model = ""
     if taskflore_mode:
-        import ipaddress
-
-        try:
-            loopback = ipaddress.ip_address(bind_host).is_loopback
-        except ValueError:
-            loopback = bind_host == "localhost"
-        if not loopback:
-            raise click.ClickException("TaskFlore mode only permits 127.0.0.1/localhost")
+        if bind_host not in {"127.0.0.1", "localhost"}:
+            raise click.ClickException("TaskFlore mode requires bind host 127.0.0.1")
         taskflore_api_key = (
             os.environ.get("TASKFLORE_API_KEY", "").strip()
             or os.environ.get("OPENJARVIS_API_KEY", "").strip()
