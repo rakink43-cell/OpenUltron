@@ -181,6 +181,7 @@ def create_app(
     webhook_config: dict | None = None,
     cors_origins: list[str] | None = None,
     taskflore_mode: bool = False,
+    taskflore_model: str = "",
 ) -> FastAPI:
     """Create and configure the FastAPI application.
 
@@ -321,6 +322,7 @@ def create_app(
     # AuthMiddleware never sees WS upgrade requests). Empty = auth disabled.
     app.state.api_key = api_key
     app.state.taskflore_mode = taskflore_mode
+    app.state.taskflore_model = taskflore_model
 
     @app.on_event("shutdown")
     async def _shutdown_managed_runtime() -> None:
@@ -442,7 +444,7 @@ def create_app(
         from ultron.traces.store import TraceStore
 
         cfg = config if config is not None else load_config()
-        if cfg.traces.enabled:
+        if cfg.traces.enabled and not taskflore_mode:
             app.state.trace_store = TraceStore(db_path=cfg.traces.db_path)
     except Exception:
         pass  # traces are optional; don't block server startup
@@ -458,7 +460,8 @@ def create_app(
         from ultron.core.config import load_config
 
         _cfg = config if config is not None else load_config()
-        configure_analytics(app, _cfg)
+        if not taskflore_mode:
+            configure_analytics(app, _cfg)
     except Exception as _exc:
         logger.debug("Analytics init skipped: %s", _exc)
 
