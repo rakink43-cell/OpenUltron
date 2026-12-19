@@ -59,7 +59,10 @@ def _to_messages(chat_messages) -> list[Message]:
 
 
 def _ensure_identity_prompt(messages: list[Message], app_config) -> list[Message]:
-    """Return one leading system message, adding identity when needed.
+    """Return one leading system message, adding identity when needed."""
+    if app_config is False:
+        return messages
+
 
     The desktop UI's chat backend posts only user/assistant turns to
     ``/v1/chat/completions`` (see ``frontend/.../Chat/InputArea.tsx``), so
