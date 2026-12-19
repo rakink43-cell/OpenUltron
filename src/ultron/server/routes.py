@@ -176,8 +176,8 @@ async def chat_completions(request_body: ChatCompletionRequest, request: Request
     )
 
     # Inject memory context into messages before dispatching
-    config = getattr(request.app.state, "config", None)
-    memory_backend = getattr(request.app.state, "memory_backend", None)
+    config = False if taskflore_mode else getattr(request.app.state, "config", None)
+    memory_backend = None if taskflore_mode else getattr(request.app.state, "memory_backend", None)
     if (
         not taskflore_mode
         and config is not None
@@ -303,8 +303,8 @@ async def chat_completions(request_body: ChatCompletionRequest, request: Request
                 request_body,
                 complexity_info,
                 app_config=config,
-                bus=getattr(request.app.state, "bus", None),
-                memory_service=getattr(request.app.state, "memory_service", None),
+                bus=None if taskflore_mode else getattr(request.app.state, "bus", None),
+                memory_service=None if taskflore_mode else getattr(request.app.state, "memory_service", None),
             )
         if use_server_agent:
             return await _handle_agent_stream(
@@ -312,19 +312,19 @@ async def chat_completions(request_body: ChatCompletionRequest, request: Request
                 model,
                 request_body,
                 complexity_info,
-                trace_store=getattr(request.app.state, "trace_store", None),
-                bus=getattr(request.app.state, "bus", None),
-                memory_service=getattr(request.app.state, "memory_service", None),
+                trace_store=None if taskflore_mode else getattr(request.app.state, "trace_store", None),
+                bus=None if taskflore_mode else getattr(request.app.state, "bus", None),
+                memory_service=None if taskflore_mode else getattr(request.app.state, "memory_service", None),
             )
         return await _handle_stream(
             engine,
             model,
             request_body,
             complexity_info,
-            trace_store=getattr(request.app.state, "trace_store", None),
+            trace_store=None if taskflore_mode else getattr(request.app.state, "trace_store", None),
             app_config=config,
-            bus=getattr(request.app.state, "bus", None),
-            memory_service=getattr(request.app.state, "memory_service", None),
+            bus=None if taskflore_mode else getattr(request.app.state, "bus", None),
+            memory_service=None if taskflore_mode else getattr(request.app.state, "memory_service", None),
         )
 
     # Non-streaming: use agent if available, otherwise direct engine call.
@@ -364,14 +364,15 @@ async def chat_completions(request_body: ChatCompletionRequest, request: Request
             engine,
             model,
             request_body,
-            bus=bus,
+            bus=None if taskflore_mode else bus,
             complexity_info=complexity_info,
             app_config=config,
         )
 
     # Hand the completed exchange to the background memory service.
-    _remember_exchange(
-        getattr(request.app.state, "memory_service", None),
+    if not taskflore_mode:
+        _remember_exchange(
+            getattr(request.app.state, "memory_service", None),
         query_text_for_complexity,
         response,
         bus=getattr(request.app.state, "bus", None),
