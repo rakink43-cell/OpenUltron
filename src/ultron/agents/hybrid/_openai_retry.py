@@ -225,6 +225,7 @@ def _wrap_create(orig: Callable[..., Any]) -> Callable[..., Any]:
         # layer this process-wide retry/backoff loop on top: it can outlive
         # the caller's deadline and keep a worker occupied after 504.
         from ultron.engine.deadline import remaining_seconds
+
         if remaining_seconds() is not None:
             return orig(self, *args, **kwargs)
 
