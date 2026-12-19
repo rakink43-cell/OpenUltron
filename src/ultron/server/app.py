@@ -200,8 +200,37 @@ def create_app(
     config:
         Optional UltronConfig for other settings.
     """
-    if taskflore_mode and not api_key:
-        raise ValueError("TaskFlore mode requires a configured API key")
+    if taskflore_mode:
+        if len(api_key.strip()) < 32:
+            raise ValueError("TaskFlore mode requires an API key of at least 32 characters")
+        if not taskflore_model or engine_name != "cloud":
+            raise ValueError("TaskFlore mode requires an explicit cloud model and engine")
+        from ultron.engine.multi import MultiEngine
+
+        current_engine = engine
+        visited_engines = set()
+        while current_engine is not None and id(current_engine) not in visited_engines:
+            visited_engines.add(id(current_engine))
+            if isinstance(current_engine, MultiEngine):
+                raise ValueError("TaskFlore mode does not permit MultiEngine routing")
+            if getattr(current_engine, "engine_id", None) == "cloud":
+                break
+            current_engine = getattr(
+                current_engine, "_inner", getattr(current_engine, "_engine", None)
+            )
+        if current_engine is None or getattr(current_engine, "engine_id", None) != "cloud":
+            raise ValueError("TaskFlore mode requires the Cloud inference engine")
+        # Never retain caller-injected execution or memory surfaces.
+        agent = None
+        memory_backend = None
+        own_memory_backend = False
+        memory_service = None
+        agent_manager = None
+        agent_scheduler = None
+        mcp_tools = []
+        mcp_clients = []
+        channel_bridge = None
+        speech_backend = None
     original_engine = engine
     security_enabled = config is not None and getattr(
         getattr(config, "security", None), "enabled", False
