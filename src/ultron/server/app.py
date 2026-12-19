@@ -33,6 +33,96 @@ _MANAGED_SHUTDOWN_GRACE_SECONDS = 0.25
 _MANAGED_SHUTDOWN_DRAIN_SECONDS = 10.0
 
 
+class _TaskFloreRequestGuard:
+    """Bound TaskFlore inference request size and per-process request rate."""
+
+    _MAX_BODY_BYTES = 1_048_576
+    _MAX_REQUESTS_PER_MINUTE = 600
+
+    def __init__(self, app) -> None:  # noqa: ANN001
+        self.app = app
+        self._lock = threading.Lock()
+        self._recent: dict[str, list[float]] = {}
+
+    @staticmethod
+    async def _reject(send, status: int, detail: bytes) -> None:  # noqa: ANN001
+        headers = [(b"content-type", b"application/json")]
+        if status == 429:
+            headers.append((b"retry-after", b"60"))
+        await send({"type": "http.response.start", "status": status, "headers": headers})
+        await send({"type": "http.response.body", "body": detail})
+
+    async def __call__(self, scope, receive, send) -> None:  # noqa: ANN001
+        if (
+            scope.get("type") != "http"
+            or scope.get("path") != "/v1/chat/completions"
+            or scope.get("method") != "POST"
+        ):
+            await self.app(scope, receive, send)
+            return
+
+        client = scope.get("client")
+        client_key = str(client[0]) if client else "unknown"
+        now = time.monotonic()
+        with self._lock:
+            recent = [
+                stamp
+                for stamp in self._recent.get(client_key, [])
+                if now - stamp < 60.0
+            ]
+            if len(recent) >= self._MAX_REQUESTS_PER_MINUTE:
+                await self._reject(
+                    send, 429, b'{"detail":"Inference rate limit exceeded"}'
+                )
+                return
+            recent.append(now)
+            self._recent[client_key] = recent
+            if len(self._recent) > 2048:
+                self._recent = {
+                    key: [stamp for stamp in stamps if now - stamp < 60.0]
+                    for key, stamps in self._recent.items()
+                    if any(now - stamp < 60.0 for stamp in stamps)
+                }
+
+        content_length = next(
+            (
+                value
+                for key, value in scope.get("headers", [])
+                if key.lower() == b"content-length"
+            ),
+            b"",
+        )
+        try:
+            if content_length and int(content_length) > self._MAX_BODY_BYTES:
+                await self._reject(
+                    send, 413, b'{"detail":"Inference request body is too large"}'
+                )
+                return
+        except ValueError:
+            pass
+
+        received = 0
+
+        class _BodyTooLarge(Exception):
+            pass
+
+        async def limited_receive():
+            nonlocal received
+            message = await receive()
+            if message.get("type") == "http.request":
+                received += len(message.get("body", b""))
+                if received > self._MAX_BODY_BYTES:
+                    raise _BodyTooLarge
+            return message
+
+        try:
+            await self.app(scope, limited_receive, send)
+        except _BodyTooLarge:
+            await self._reject(
+                send, 413, b'{"detail":"Inference request body is too large"}'
+            )
+
+
 def _restore_sendblue_bindings(app: FastAPI) -> None:
     """Restore SendBlue channel bindings from the database on startup.
 
@@ -564,6 +654,9 @@ def create_app(
     from ultron.server.timezone_middleware import TimezoneMiddleware
 
     app.add_middleware(TimezoneMiddleware)
+
+    if taskflore_mode:
+        app.add_middleware(_TaskFloreRequestGuard)
 
     # API key authentication middleware
     if api_key or taskflore_mode:
