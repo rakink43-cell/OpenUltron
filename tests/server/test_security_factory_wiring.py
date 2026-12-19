@@ -289,9 +289,10 @@ def test_taskflore_factory_is_inference_only_and_authenticates() -> None:
     from fastapi.testclient import TestClient
 
     app = create_app(
-        MagicMock(),
+        SimpleNamespace(engine_id="cloud"),
         "allowlisted-model",
         config=_runtime_config(),
+        engine_name="cloud",
         api_key="k" * 40,
         taskflore_mode=True,
         taskflore_model="allowlisted-model",
