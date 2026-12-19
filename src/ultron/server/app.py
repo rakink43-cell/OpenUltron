@@ -64,6 +64,7 @@ class _TaskFloreRequestGuard:
         client = scope.get("client")
         client_key = str(client[0]) if client else "unknown"
         now = time.monotonic()
+        rate_limited = False
         with self._lock:
             recent = [
                 stamp
@@ -71,18 +72,21 @@ class _TaskFloreRequestGuard:
                 if now - stamp < 60.0
             ]
             if len(recent) >= self._MAX_REQUESTS_PER_MINUTE:
-                await self._reject(
-                    send, 429, b'{"detail":"Inference rate limit exceeded"}'
-                )
-                return
-            recent.append(now)
-            self._recent[client_key] = recent
+                rate_limited = True
+            else:
+                recent.append(now)
+                self._recent[client_key] = recent
             if len(self._recent) > 2048:
                 self._recent = {
                     key: [stamp for stamp in stamps if now - stamp < 60.0]
                     for key, stamps in self._recent.items()
                     if any(now - stamp < 60.0 for stamp in stamps)
                 }
+        if rate_limited:
+            await self._reject(
+                send, 429, b'{"detail":"Inference rate limit exceeded"}'
+            )
+            return
 
         content_length = next(
             (
