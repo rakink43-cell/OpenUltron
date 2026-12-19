@@ -258,7 +258,6 @@ class TestGoogleHttpOptions:
         # Without an active deadline no HttpOptions override is applied.
         assert _google_deadline_options(types_module) is None
 
-
     def test_google_deadline_option_failure_fails_closed(self):
         from ultron.engine.cloud import _google_deadline_options
 
