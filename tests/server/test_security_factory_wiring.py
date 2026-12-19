@@ -277,3 +277,47 @@ def test_factory_rejects_invalid_enabled_policy_in_every_profile(tmp_path, profi
     config.security.capabilities.policy_path = str(path)
     with pytest.raises(RuntimeError, match="Capability policy initialization"):
         create_app(MagicMock(), "model", config=config)
+
+
+
+def test_taskflore_factory_requires_api_key() -> None:
+    with pytest.raises(ValueError, match="requires a configured API key"):
+        create_app(MagicMock(), "model", taskflore_mode=True)
+
+
+def test_taskflore_factory_is_inference_only_and_authenticates() -> None:
+    from fastapi.testclient import TestClient
+
+    app = create_app(
+        MagicMock(),
+        "allowlisted-model",
+        config=_runtime_config(),
+        api_key="k" * 40,
+        taskflore_mode=True,
+        taskflore_model="allowlisted-model",
+    )
+    paths = {route.path for route in app.routes if hasattr(route, "path")}
+    assert "/v1/chat/completions" in paths
+    assert "/v1/agents/events" not in paths
+    assert "/api/agents" not in paths
+    client = TestClient(app)
+    payload = {
+        "model": "allowlisted-model",
+        "messages": [{"role": "user", "content": "hello"}],
+    }
+    assert client.post("/v1/chat/completions", json=payload).status_code == 401
+    headers = {"Authorization": f"Bearer {'k' * 40}"}
+    wrong_model = {**payload, "model": "unapproved-model"}
+    assert client.post(
+        "/v1/chat/completions", json=wrong_model, headers=headers
+    ).status_code == 400
+    with_tools = {
+        **payload,
+        "tools": [{
+            "type": "function",
+            "function": {"name": "unsafe", "parameters": {"type": "object"}},
+        }],
+    }
+    assert client.post(
+        "/v1/chat/completions", json=with_tools, headers=headers
+    ).status_code == 400
