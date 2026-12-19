@@ -327,3 +327,27 @@ def test_taskflore_factory_is_inference_only_and_authenticates() -> None:
     assert listed.status_code == 200
     assert [item["id"] for item in listed.json()["data"]] == ["allowlisted-model"]
     assert client.get("/health").json() == {"status": "ok"}
+
+
+def test_taskflore_rejects_oversized_inference_request() -> None:
+    from fastapi.testclient import TestClient
+
+    app = create_app(
+        SimpleNamespace(engine_id="cloud"),
+        "allowlisted-model",
+        config=_runtime_config(),
+        engine_name="cloud",
+        api_key="k" * 40,
+        taskflore_mode=True,
+        taskflore_model="allowlisted-model",
+    )
+    client = TestClient(app)
+    response = client.post(
+        "/v1/chat/completions",
+        content=b"x" * (1_048_576 + 1),
+        headers={
+            "Authorization": f"Bearer {'k' * 40}",
+            "Content-Type": "application/json",
+        },
+    )
+    assert response.status_code == 413
