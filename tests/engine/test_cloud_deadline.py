@@ -137,6 +137,19 @@ class TestDeadlineClientOptions:
         finally:
             client.close()
 
+    def test_sdk_client_deadline_failure_fails_closed(self):
+        class _BrokenOpenAIClient:
+            __module__ = "openai._client"
+
+            def with_options(self, **_kwargs):
+                raise RuntimeError("cannot configure timeout")
+
+        from ultron.engine.cloud import _deadline_client
+
+        with inference_deadline(1.0):
+            with pytest.raises(EngineTimeoutError, match="apply the inference deadline"):
+                _deadline_client(_BrokenOpenAIClient())
+
     def test_non_sdk_clients_are_returned_unchanged(self):
         from ultron.engine.cloud import _deadline_client
 
@@ -242,6 +255,23 @@ class TestGoogleHttpOptions:
         assert bounded.timeout <= 500
         # Without an active deadline no HttpOptions override is applied.
         assert _google_deadline_options(types_module) is None
+
+
+    def test_google_deadline_option_failure_fails_closed(self):
+        from ultron.engine.cloud import _google_deadline_options
+
+        class _BrokenTypes:
+            class HttpRetryOptions:
+                def __init__(self, **_kwargs):
+                    pass
+
+            class HttpOptions:
+                def __init__(self, **_kwargs):
+                    raise RuntimeError("cannot configure timeout")
+
+        with inference_deadline(1.0):
+            with pytest.raises(EngineTimeoutError, match="Google client"):
+                _google_deadline_options(_BrokenTypes())
 
 
 class TestTimeoutClassification:
