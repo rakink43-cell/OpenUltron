@@ -63,3 +63,42 @@ This document defines the security boundary for using OpenUltron as TaskFlore's 
 - Dedicated branch: `taskflore/security-hardening`.
 - This contract is not evidence that the acceptance tests have passed.
 - Do not remove Ollama from TaskFlore until code changes, static checks, automated tests, and a real authenticated inference test have all passed.
+
+
+## TaskFlore mode runtime configuration
+
+TaskFlore mode is opt-in and fails closed. It is enabled only when
+`TASKFLORE_MODE=1` is set in the server process environment. The process then
+requires all of the following server-side settings:
+
+- `TASKFLORE_API_KEY`: random secret with at least 32 characters.
+- `TASKFLORE_ENGINE=cloud`: no engine substitution is permitted.
+- `TASKFLORE_MODEL` and `TASKFLORE_ALLOWED_MODEL`: must be identical.
+- `TASKFLORE_PROVIDER`: must match the provider implied by the model ID.
+- `TASKFLORE_CLOUD_CONSENT=1` and
+  `TASKFLORE_CONSENT_PROVIDER`: explicit administrator consent naming the
+  same provider. This confirms that task prompts leave the local machine for
+  that provider; it is not a per-user consent UI.
+
+The service binds only to loopback in this mode. The TaskFlore app exposes only
+`GET /health`, `GET /v1/models`, and `POST /v1/chat/completions`.
+Model listing returns only the configured allowlisted model. Agent, memory,
+MCP, tools, channels, dashboards, static UI, webhooks, trace persistence,
+analytics, and other API routes are not mounted. Request-supplied tool calling
+and unapproved model IDs are rejected.
+
+Example environment names (do not put real secrets in Git):
+```text
+TASKFLORE_MODE=1
+TASKFLORE_API_KEY=<random-secret-at-least-32-characters>
+TASKFLORE_ENGINE=cloud
+TASKFLORE_PROVIDER=openai
+TASKFLORE_MODEL=gpt-4o-mini
+TASKFLORE_ALLOWED_MODEL=gpt-4o-mini
+TASKFLORE_CLOUD_CONSENT=1
+TASKFLORE_CONSENT_PROVIDER=openai
+```
+
+This is an administrator-level consent switch. A TaskFlore product-level
+per-user consent workflow is still required before production use where
+different users can submit prompts.
