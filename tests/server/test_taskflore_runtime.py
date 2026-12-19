@@ -166,6 +166,10 @@ class TestConfigurationFailures:
             ("MiniMax-M3", "minimax"),
             ("deepseek-v4-flash", "deepseek"),
             ("llama3", None),
+            # These prefixes are case-sensitive in CloudEngine's dispatch.
+            ("OPENROUTER/auto", None),
+            ("ATLASCLOUD/openai/gpt-4.1-mini", None),
+            ("CODEX/gpt-4o", None),
         ],
     )
     def test_provider_resolution(self, model, provider):
