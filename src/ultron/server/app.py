@@ -203,7 +203,7 @@ def create_app(
     if taskflore_mode:
         if len(api_key.strip()) < 32:
             raise ValueError("TaskFlore mode requires an API key of at least 32 characters")
-        if not taskflore_model or engine_name != "cloud":
+        if not taskflore_model or taskflore_model != model or engine_name != "cloud":
             raise ValueError("TaskFlore mode requires an explicit cloud model and engine")
         from ultron.engine.multi import MultiEngine
 
