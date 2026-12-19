@@ -49,7 +49,9 @@ class _TaskFloreRequestGuard:
         headers = [(b"content-type", b"application/json")]
         if status == 429:
             headers.append((b"retry-after", b"60"))
-        await send({"type": "http.response.start", "status": status, "headers": headers})
+        await send(
+            {"type": "http.response.start", "status": status, "headers": headers}
+        )
         await send({"type": "http.response.body", "body": detail})
 
     async def __call__(self, scope, receive, send) -> None:  # noqa: ANN001
@@ -619,7 +621,8 @@ def create_app(
         inference_router = APIRouter()
         allowed_paths = {"/v1/chat/completions", "/v1/models", "/health"}
         inference_router.routes.extend(
-            route for route in router.routes
+            route
+            for route in router.routes
             if getattr(route, "path", "") in allowed_paths
         )
         app.include_router(inference_router)
