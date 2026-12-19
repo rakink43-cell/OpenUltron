@@ -158,6 +158,14 @@ def _ensure_identity_prompt(messages: list[Message], app_config) -> list[Message
 @router.post("/v1/chat/completions")
 async def chat_completions(request_body: ChatCompletionRequest, request: Request):
     """Handle chat completion requests (streaming and non-streaming)."""
+    taskflore_mode = bool(getattr(request.app.state, "taskflore_mode", False))
+    if taskflore_mode:
+        allowed_model = getattr(request.app.state, "taskflore_model", "")
+        if not allowed_model or request_body.model != allowed_model:
+            raise HTTPException(status_code=400, detail="Model is not allowlisted")
+        if request_body.tools:
+            raise HTTPException(status_code=400, detail="Tool calling is disabled in TaskFlore mode")
+
     engine = request.app.state.engine
     agent = getattr(request.app.state, "agent", None)
     model = request_body.model
@@ -171,7 +179,8 @@ async def chat_completions(request_body: ChatCompletionRequest, request: Request
     config = getattr(request.app.state, "config", None)
     memory_backend = getattr(request.app.state, "memory_backend", None)
     if (
-        config is not None
+        not taskflore_mode
+        and config is not None
         and config.agent.context_from_memory
         and request_body.messages
     ):
