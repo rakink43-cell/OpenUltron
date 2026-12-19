@@ -102,3 +102,13 @@ TASKFLORE_CONSENT_PROVIDER=openai
 This is an administrator-level consent switch. A TaskFlore product-level
 per-user consent workflow is still required before production use where
 different users can submit prompts.
+
+
+## Remaining hardening before production
+
+The current TaskFlore mode is a partial security boundary, not yet production
+approved. Remaining work includes an enforced request-body byte limit, a
+per-client rate limit, bounded end-to-end inference deadlines, and explicit
+stream cancellation/response-size enforcement. The CloudEngine currently has
+its own provider request timeout, and TaskFlore caps requested output at 4096
+tokens, but these do not replace the full acceptance criteria above.
