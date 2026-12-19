@@ -164,7 +164,10 @@ async def chat_completions(request_body: ChatCompletionRequest, request: Request
         if not allowed_model or request_body.model != allowed_model:
             raise HTTPException(status_code=400, detail="Model is not allowlisted")
         if request_body.tools:
-            raise HTTPException(status_code=400, detail="Tool calling is disabled in TaskFlore mode")
+            raise HTTPException(
+                status_code=400,
+                detail="Tool calling is disabled in TaskFlore mode",
+            )
 
     if taskflore_mode:
         request_body.max_tokens = max(1, min(request_body.max_tokens, 4096))
@@ -179,7 +182,9 @@ async def chat_completions(request_body: ChatCompletionRequest, request: Request
 
     # Inject memory context into messages before dispatching
     config = False if taskflore_mode else getattr(request.app.state, "config", None)
-    memory_backend = None if taskflore_mode else getattr(request.app.state, "memory_backend", None)
+    memory_backend = (
+        None if taskflore_mode else getattr(request.app.state, "memory_backend", None)
+    )
     if (
         not taskflore_mode
         and config is not None
@@ -308,7 +313,10 @@ async def chat_completions(request_body: ChatCompletionRequest, request: Request
                 complexity_info,
                 app_config=config,
                 bus=None if taskflore_mode else getattr(request.app.state, "bus", None),
-                memory_service=None if taskflore_mode else getattr(request.app.state, "memory_service", None),
+                memory_service=(
+                    None if taskflore_mode
+                    else getattr(request.app.state, "memory_service", None)
+                ),
             )
         if use_server_agent:
             return await _handle_agent_stream(
@@ -316,16 +324,25 @@ async def chat_completions(request_body: ChatCompletionRequest, request: Request
                 model,
                 request_body,
                 complexity_info,
-                trace_store=None if taskflore_mode else getattr(request.app.state, "trace_store", None),
+                trace_store=(
+                    None if taskflore_mode
+                    else getattr(request.app.state, "trace_store", None)
+                ),
                 bus=None if taskflore_mode else getattr(request.app.state, "bus", None),
-                memory_service=None if taskflore_mode else getattr(request.app.state, "memory_service", None),
+                memory_service=(
+                None if taskflore_mode
+                else getattr(request.app.state, "memory_service", None)
+            ),
             )
         return await _handle_stream(
             engine,
             model,
             request_body,
             complexity_info,
-            trace_store=None if taskflore_mode else getattr(request.app.state, "trace_store", None),
+            trace_store=(
+                None if taskflore_mode
+                else getattr(request.app.state, "trace_store", None)
+            ),
             app_config=config,
             bus=None if taskflore_mode else getattr(request.app.state, "bus", None),
             memory_service=None if taskflore_mode else getattr(request.app.state, "memory_service", None),
