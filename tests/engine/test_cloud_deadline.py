@@ -330,7 +330,7 @@ class TestAsyncStreamDeadline:
     @pytest.mark.asyncio
     async def test_anthropic_stream_uses_bounded_client(self):
         anthropic = pytest.importorskip("anthropic")
-        import httpx
+        import httpx2
 
         seen = {}
 
@@ -374,7 +374,7 @@ class TestAsyncStreamDeadline:
                 f"event: {event['type']}\ndata: {json.dumps(event)}\n\n"
                 for event in events
             )
-            return httpx.Response(
+            return httpx2.Response(
                 200,
                 headers={"content-type": "text/event-stream"},
                 text=content,
@@ -384,7 +384,7 @@ class TestAsyncStreamDeadline:
             api_key="test-key",
             base_url="http://test",
             http_client=anthropic.DefaultHttpxClient(
-                transport=httpx.MockTransport(handler)
+                transport=httpx2.MockTransport(handler)
             ),
         )
         try:
