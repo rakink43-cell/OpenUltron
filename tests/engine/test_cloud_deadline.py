@@ -147,7 +147,9 @@ class TestDeadlineClientOptions:
         from ultron.engine.cloud import _deadline_client
 
         with inference_deadline(1.0):
-            with pytest.raises(EngineTimeoutError, match="apply the inference deadline"):
+            with pytest.raises(
+                EngineTimeoutError, match="apply the inference deadline"
+            ):
                 _deadline_client(_BrokenOpenAIClient())
 
     def test_non_sdk_clients_are_returned_unchanged(self):
