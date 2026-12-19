@@ -277,11 +277,15 @@ def _deadline_client(client: Any) -> Any:
         return client
     with_options = getattr(client, "with_options", None)
     if not callable(with_options):
-        return client
+        raise EngineTimeoutError(
+            "Unable to apply the inference deadline to the provider client"
+        ) from None
     try:
         return with_options(timeout=max(remaining, 0.01), max_retries=0)
     except Exception:
-        return client
+        raise EngineTimeoutError(
+            "Unable to apply the inference deadline to the provider client"
+        ) from None
 
 
 def _google_deadline_options(genai_types: Any) -> Any:
@@ -295,7 +299,9 @@ def _google_deadline_options(genai_types: Any) -> Any:
             retry_options=genai_types.HttpRetryOptions(attempts=1),
         )
     except Exception:
-        return None
+        raise EngineTimeoutError(
+            "Unable to apply the inference deadline to the Google client"
+        ) from None
 
 
 def _chat_completion_with_temperature_retry(
