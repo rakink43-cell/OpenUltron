@@ -483,7 +483,18 @@ def create_app(
 
     # TaskFlore treats this process as an inference-only service. Do not
     # mount dashboard, agent, memory, tool, channel, browser, or admin routes.
-    app.include_router(router)
+    if taskflore_mode:
+        from fastapi import APIRouter
+
+        inference_router = APIRouter()
+        allowed_paths = {"/v1/chat/completions", "/v1/models", "/health"}
+        inference_router.routes.extend(
+            route for route in router.routes
+            if getattr(route, "path", "") in allowed_paths
+        )
+        app.include_router(inference_router)
+    else:
+        app.include_router(router)
     if not taskflore_mode:
         app.include_router(dashboard_router)
         app.include_router(comparison_router)
@@ -548,7 +559,7 @@ def create_app(
     )
 
     # Mount webhook routes (always — SendBlue may be configured dynamically)
-    if webhook_config:
+    if webhook_config and not taskflore_mode:
         try:
             from ultron.server.webhook_routes import (
                 create_webhook_router,
@@ -567,7 +578,7 @@ def create_app(
 
     # Serve static frontend assets if the static/ directory exists
     static_dir = pathlib.Path(__file__).parent / "static"
-    if static_dir.is_dir():
+    if static_dir.is_dir() and not taskflore_mode:
         assets_dir = static_dir / "assets"
         if assets_dir.is_dir():
             app.mount(
