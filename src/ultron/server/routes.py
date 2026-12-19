@@ -59,35 +59,17 @@ def _to_messages(chat_messages) -> list[Message]:
 
 
 def _ensure_identity_prompt(messages: list[Message], app_config) -> list[Message]:
-    """Return one leading system message, adding identity when needed."""
+    """Return one leading system message, adding identity when needed.
+
+    The desktop UI sends user/assistant turns to the chat endpoint. The CLI
+    paths inject identity via SystemPromptBuilder / BaseAgent; engine-direct
+    server paths otherwise add it here.
+
+    Passing False as app_config is the explicit inference-only mode: supplied
+    messages pass through unchanged, without persona or memory injection.
+    """
     if app_config is False:
         return messages
-
-
-    The desktop UI's chat backend posts only user/assistant turns to
-    ``/v1/chat/completions`` (see ``frontend/.../Chat/InputArea.tsx``), so
-    nothing grounds the model's identity. Without a system prompt the model
-    answers from its training identity (e.g. "I'm Claude", "I am Qwen"),
-    which is what #540 reported. The CLI paths inject this via
-    ``SystemPromptBuilder`` / ``BaseAgent``; the engine-direct server paths
-    did not. This mirrors the agent fallback in ``agents/_stubs.py``.
-
-    If any caller-supplied message already carries a system role, the caller
-    has supplied their own grounding and we do not add the server identity.
-    All system messages are still folded into one leading entry because some
-    chat templates reject multiple or mid-history system roles. Internally
-    tagged memory context does not count as caller grounding.
-
-    Resolution of the identity text: the config comes from ``app.state`` when
-    wired, otherwise ``load_config()``; the prompt itself is assembled by
-    ``SystemPromptBuilder`` from ``agent.default_system_prompt`` plus the
-    persona files (SOUL.md/MEMORY.md/USER.md), matching
-    ``_build_managed_system_prompt`` in ``agent_manager_routes.py``. Config
-    resolution is wrapped so a broken/missing config degrades to "no
-    injection" rather than crashing the endpoint, but the failure is logged
-    (per REVIEW.md — never silently swallow).
-    """
-
     def _is_caller_system_prompt(m: Message) -> bool:
         return m.role == Role.SYSTEM and not m.metadata.get("memory_context")
 
