@@ -300,6 +300,7 @@ def test_taskflore_factory_is_inference_only_and_authenticates() -> None:
     assert "/v1/chat/completions" in paths
     assert "/v1/agents/events" not in paths
     assert "/api/agents" not in paths
+    assert "/v1/models/pull" not in paths
     client = TestClient(app)
     payload = {
         "model": "allowlisted-model",
@@ -321,3 +322,7 @@ def test_taskflore_factory_is_inference_only_and_authenticates() -> None:
     assert client.post(
         "/v1/chat/completions", json=with_tools, headers=headers
     ).status_code == 400
+    listed = client.get("/v1/models", headers=headers)
+    assert listed.status_code == 200
+    assert [item["id"] for item in listed.json()["data"]] == ["allowlisted-model"]
+    assert client.get("/health").json() == {"status": "ok"}
