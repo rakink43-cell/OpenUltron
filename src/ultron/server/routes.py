@@ -1480,6 +1480,8 @@ async def server_info(request: Request):
 @router.get("/health")
 async def health(request: Request):
     """Health check endpoint."""
+    if getattr(request.app.state, "taskflore_mode", False):
+        return {"status": "ok"}
     engine = request.app.state.engine
     healthy = engine.health()
     if not healthy:
