@@ -419,13 +419,25 @@ async def chat_completions(request_body: ChatCompletionRequest, request: Request
             inflight = getattr(request.app.state, "_taskflore_inflight", None)
             if inflight is not None:
                 inflight.add(inference_task)
+
+                def _release_inflight(completed_task: asyncio.Future) -> None:
+                    # Cancelling an asyncio.to_thread task does not stop its
+                    # already-running worker thread. Keep the task strongly
+                    # referenced until the worker actually unwinds, then
+                    # consume any late exception and release the reference.
+                    inflight.discard(completed_task)
+                    if not completed_task.cancelled():
+                        completed_task.exception()
+
+                inference_task.add_done_callback(_release_inflight)
             done, _pending = await asyncio.wait(
                 {inference_task}, timeout=taskflore_seconds
             )
             if inference_task not in done:
-                inference_task.cancel()
-                if inflight is not None:
-                    inflight.discard(inference_task)
+                # Do not cancel the wrapper: cancellation would mark the
+                # asyncio task done while its synchronous worker keeps
+                # running. The provider has its own bounded HTTP timeout;
+                # retain this task until that worker unwinds.
                 logging.getLogger("ultron.server").warning(
                     "TaskFlore inference deadline exceeded after %.3fs",
                     taskflore_seconds,
@@ -434,8 +446,6 @@ async def chat_completions(request_body: ChatCompletionRequest, request: Request
                     status_code=504,
                     detail="Inference deadline exceeded",
                 ) from None
-            if inflight is not None:
-                inflight.discard(inference_task)
             try:
                 response = inference_task.result()
             except Exception as exc:
