@@ -153,6 +153,11 @@ async def chat_completions(request_body: ChatCompletionRequest, request: Request
                 status_code=400,
                 detail="Tool calling is disabled in TaskFlore mode",
             )
+        if request_body.stream:
+            raise HTTPException(
+                status_code=400,
+                detail="Streaming is disabled in TaskFlore mode",
+            )
 
     if taskflore_mode:
         request_body.max_tokens = max(1, min(request_body.max_tokens, 4096))
@@ -377,6 +382,16 @@ async def chat_completions(request_body: ChatCompletionRequest, request: Request
             complexity_info=complexity_info,
             app_config=config,
         )
+
+    if taskflore_mode:
+        # Bound the complete serialized payload, not just assistant text.
+        # This check runs before FastAPI sends any response bytes.
+        response_bytes = len(response.model_dump_json().encode("utf-8"))
+        if response_bytes > 1_048_576:
+            raise HTTPException(
+                status_code=502,
+                detail="Inference response exceeded the configured size limit",
+            )
 
     # Hand the completed exchange to the background memory service.
     if not taskflore_mode:
