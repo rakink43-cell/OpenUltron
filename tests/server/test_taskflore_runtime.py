@@ -604,7 +604,7 @@ class TestMockedCloudProviderEndToEnd:
     @staticmethod
     def _openai_client(handler):
         openai = pytest.importorskip("openai")
-        httpx2 = pytest.importorskip("httpx2")
+        httpx = pytest.importorskip("httpx")
         return openai.OpenAI(
             api_key="test-key",
             base_url="http://test/v1",
@@ -635,7 +635,7 @@ class TestMockedCloudProviderEndToEnd:
         }
 
     def test_completion_through_real_cloud_engine(self, monkeypatch):
-        httpx2 = pytest.importorskip("httpx2")
+        httpx = pytest.importorskip("httpx")
         for var in (
             "OPENAI_API_KEY",
             "ANTHROPIC_API_KEY",
@@ -694,7 +694,7 @@ class TestMockedCloudProviderEndToEnd:
         assert 0 < captured["timeout"]["read"] <= 5.0
 
     def test_slow_provider_returns_504_and_sends_bounded_timeout(self):
-        httpx2 = pytest.importorskip("httpx2")
+        httpx = pytest.importorskip("httpx")
         seen = {}
 
         def handler(request):
