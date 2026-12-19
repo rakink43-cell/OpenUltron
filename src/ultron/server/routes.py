@@ -1179,6 +1179,13 @@ async def list_models(request: Request) -> ModelListResponse:
     configured LiteLLM engine remain here because LiteLLM owns their routing
     and may use provider-qualified IDs that resemble OpenRouter IDs.
     """
+    if getattr(request.app.state, "taskflore_mode", False):
+        allowed_model = getattr(request.app.state, "taskflore_model", "")
+        return ModelListResponse(
+            data=[ModelObject(id=allowed_model, owned_by="taskflore")]
+            if allowed_model else []
+        )
+
     from ultron.server.cloud_router import is_cloud_model, list_local_models
 
     # Prefer engine.list_models() so mock engines work in tests.
