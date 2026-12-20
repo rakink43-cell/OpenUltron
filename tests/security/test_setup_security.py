@@ -138,6 +138,38 @@ class TestSetupSecurityEnabled:
             setup_security(cfg, _make_mock_engine(), EventBus())
 
     @pytest.mark.parametrize("profile", ["shared", "server"])
+    def test_server_profiles_fail_closed_when_audit_initialization_fails(
+        self, monkeypatch, profile
+    ) -> None:
+        cfg = _make_config(caps_enabled=False)
+        cfg.security.profile = profile
+
+        def _broken_audit(*args, **kwargs):
+            raise RuntimeError("audit unavailable")
+
+        monkeypatch.setattr("ultron.security.audit.AuditLogger", _broken_audit)
+
+        with pytest.raises(RuntimeError, match="Audit logger initialization"):
+            setup_security(cfg, _make_mock_engine(), EventBus())
+
+    def test_personal_profile_warns_when_audit_initialization_fails(
+        self, monkeypatch, caplog
+    ) -> None:
+        cfg = _make_config(caps_enabled=False)
+        cfg.security.profile = "personal"
+
+        def _broken_audit(*args, **kwargs):
+            raise RuntimeError("audit unavailable")
+
+        monkeypatch.setattr("ultron.security.audit.AuditLogger", _broken_audit)
+
+        with caplog.at_level(logging.WARNING, logger="ultron.security"):
+            sec = setup_security(cfg, _make_mock_engine(), EventBus())
+
+        assert sec.audit_logger is None
+        assert "Failed to set up audit logger" in caplog.text
+
+    @pytest.mark.parametrize("profile", ["shared", "server"])
     def test_server_rate_limiter_fails_closed_when_initialization_fails(
         self, monkeypatch, profile
     ) -> None:
