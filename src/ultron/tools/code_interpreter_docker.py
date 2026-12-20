@@ -91,8 +91,11 @@ class DockerCodeInterpreterTool(BaseTool):
                 network_disabled=self._network_disabled,
                 pids_limit=self._pids_limit,
                 read_only=True,
-                # tmpfs for /tmp so code can write temp files
-                tmpfs={"/tmp": "size=64m"},
+                user="65534:65534",
+                cap_drop=["ALL"],
+                security_opt=["no-new-privileges:true"],
+                # tmpfs for /tmp so the unprivileged user can write temp files
+                tmpfs={"/tmp": "size=64m,mode=1777"},
                 stderr=True,
                 stdout=True,
             )
