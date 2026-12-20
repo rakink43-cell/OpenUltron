@@ -110,6 +110,10 @@ class TestDockerCodeInterpreterTool:
         assert call_kwargs[1]["network_disabled"] is True
         assert call_kwargs[1]["pids_limit"] == 50
         assert call_kwargs[1]["read_only"] is True
+        assert call_kwargs[1]["user"] == "65534:65534"
+        assert call_kwargs[1]["cap_drop"] == ["ALL"]
+        assert call_kwargs[1]["security_opt"] == ["no-new-privileges:true"]
+        assert call_kwargs[1]["tmpfs"] == {"/tmp": "size=64m,mode=1777"}
 
     def test_output_truncation(self):
         from ultron.tools.code_interpreter_docker import (
