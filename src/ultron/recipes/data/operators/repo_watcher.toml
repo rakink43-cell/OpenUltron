@@ -8,7 +8,7 @@ version = "0.1.0"
 model = "qwen3:8b"
 
 [engine]
-key = "ollama"
+key = "llamacpp"
 
 [agent]
 type = "orchestrator"

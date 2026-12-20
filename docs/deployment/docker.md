@@ -1,6 +1,6 @@
 # Docker Deployment
 
-Ultron provides Docker images for both CPU-only and GPU-accelerated deployments, along with a Docker Compose configuration that bundles the API server with an Ollama inference backend.
+Ultron provides Docker images for both CPU-only and GPU-accelerated deployments, along with a Docker Compose configuration for the API server. Inference runs on any OpenAI-compatible endpoint you point the container at (vLLM, llama.cpp server, SGLang, a hosted gateway, ...).
 
 ## Quick Start
 
@@ -13,7 +13,7 @@ cp .env.example .env
 export OPENJARVIS_API_KEY="$(openssl rand -hex 32)"
 ```
 
-Then start both the API server and an Ollama backend with Docker Compose:
+Then start the API server with Docker Compose:
 
 ```bash
 docker compose up -d
@@ -25,12 +25,15 @@ environment) and fails fast if it is unset. Clients must then send
 Keep this key available in your shell, or save its value in `.env` for later
 Compose invocations. The example uses OpenSSL to generate a random key.
 
-This brings up two services:
+This brings up one service:
 
 | Service  | Port  | Description                        |
 |----------|-------|------------------------------------|
 | `ultron` | 8000  | Ultron API server              |
-| `ollama` | 11434 | Ollama inference engine            |
+
+Point it at an inference endpoint with `OPENJARVIS_ENGINE_DEFAULT` /
+`engine.<key>.host` in `config.toml` (see
+[Custom Configuration](#custom-configuration)).
 
 Verify the server is running:
 
@@ -89,14 +92,14 @@ Run it standalone:
 docker run -d -e OPENJARVIS_API_KEY -p 127.0.0.1:8000:8000 openjarvis:latest
 ```
 
-### Running the built image with a host Ollama server
+### Running the built image with an inference server on the host
 
-Use the `openjarvis:latest` image built above. Ollama must already be running
-on the host with a model installed and listening on an address reachable from
-containers. On Linux, its default loopback-only binding is not reachable via
-the Docker host gateway; configure its binding using the
-[Ollama server instructions](https://docs.ollama.com/faq#how-do-i-configure-ollama-server)
-and restrict access to trusted container traffic.
+Use the `openjarvis:latest` image built above. Inference must already be
+running somewhere reachable from the container — for example a llama.cpp
+server or vLLM instance on the host, or a hosted OpenAI-compatible gateway.
+On Linux, a server bound only to host loopback is not reachable via the
+Docker host gateway; bind it to an address reachable from containers and
+restrict access to trusted container traffic.
 
 Set an API key and map each container to a different loopback host port:
 
@@ -105,17 +108,19 @@ export OPENJARVIS_API_KEY="$(openssl rand -hex 32)"
 
 docker run -d --name openjarvis-8001 \
   -e OPENJARVIS_API_KEY \
-  -e OLLAMA_HOST=http://host.docker.internal:11434 \
+  -e OPENJARVIS_ENGINE_DEFAULT=llamacpp \
+  -e OPENJARVIS_LLAMACPP_HOST=http://host.docker.internal:8080 \
   -p 127.0.0.1:8001:8000 \
   --add-host host.docker.internal:host-gateway \
-  openjarvis:latest serve --engine ollama --host 0.0.0.0 --port 8000
+  openjarvis:latest serve --engine llamacpp --host 0.0.0.0 --port 8000
 
 docker run -d --name openjarvis-8003 \
   -e OPENJARVIS_API_KEY \
-  -e OLLAMA_HOST=http://host.docker.internal:11434 \
+  -e OPENJARVIS_ENGINE_DEFAULT=llamacpp \
+  -e OPENJARVIS_LLAMACPP_HOST=http://host.docker.internal:8080 \
   -p 127.0.0.1:8003:8000 \
   --add-host host.docker.internal:host-gateway \
-  openjarvis:latest serve --engine ollama --host 0.0.0.0 --port 8000
+  openjarvis:latest serve --engine llamacpp --host 0.0.0.0 --port 8000
 ```
 
 The API is available at `http://localhost:8001` and
@@ -173,35 +178,21 @@ docker run -d --gpus all -p 8000:8000 openjarvis:gpu
 
 ## Docker Compose Configuration
 
-The `docker-compose.yml` defines a complete deployment with the Ultron API server and an Ollama backend:
+The `docker-compose.yml` defines the Ultron API server and expects an
+OpenAI-compatible inference endpoint to be configured:
 
 ```yaml
-version: "3.9"
-
 services:
   ultron:
     build:
-      context: .
-      dockerfile: Dockerfile
+      context: ../..
+      dockerfile: deploy/docker/Dockerfile
     ports:
       - "8000:8000"
     environment:
-      - OPENJARVIS_ENGINE_DEFAULT=ollama
-      - OPENJARVIS_OLLAMA_HOST=http://ollama:11434
-    depends_on:
-      - ollama
+      - OPENJARVIS_ENGINE_DEFAULT=${OPENJARVIS_ENGINE_DEFAULT:-}
+      - OPENJARVIS_API_KEY=${OPENJARVIS_API_KEY:?OPENJARVIS_API_KEY must be set (see deploy/docker/.env.example)}
     restart: unless-stopped
-
-  ollama:
-    image: ollama/ollama
-    ports:
-      - "11434:11434"
-    volumes:
-      - ollama-models:/root/.ollama
-    restart: unless-stopped
-
-volumes:
-  ollama-models:
 ```
 
 ### Environment Variables
@@ -210,16 +201,12 @@ The `ultron` service is configured through environment variables:
 
 | Variable                      | Description                                             | Default                    |
 |-------------------------------|---------------------------------------------------------|----------------------------|
-| `OPENJARVIS_ENGINE_DEFAULT`   | Inference engine backend to use                         | `ollama`                   |
-| `OPENJARVIS_OLLAMA_HOST`      | URL of the Ollama server (uses Docker service name)     | `http://ollama:11434`      |
+| `OPENJARVIS_API_KEY`          | Required API key (the container binds `0.0.0.0`)        | (required)                 |
+| `OPENJARVIS_ENGINE_DEFAULT`   | Inference engine backend key to use                     | from `config.toml`         |
 
-### Volumes
-
-The `ollama-models` named volume persists downloaded models across container restarts, so models do not need to be re-pulled after a `docker compose down` / `docker compose up` cycle.
-
-### Service Dependencies
-
-The `ultron` service declares `depends_on: ollama`, ensuring the Ollama container starts before the API server. Both services use `restart: unless-stopped` to automatically recover from crashes.
+Per-engine host overrides live in `config.toml` under `[engine.<key>] host = "..."`.
+The `docker-compose.gpu.nvidia.yml` override switches the build to
+`Dockerfile.gpu` and reserves all NVIDIA GPUs for the container.
 
 ## Custom Configuration
 
@@ -238,10 +225,8 @@ services:
     volumes:
       - ./my-config.toml:/root/.openjarvis/config.toml:ro
     environment:
-      - OPENJARVIS_ENGINE_DEFAULT=ollama
-      - OPENJARVIS_OLLAMA_HOST=http://ollama:11434
-    depends_on:
-      - ollama
+      - OPENJARVIS_ENGINE_DEFAULT=llamacpp
+      - OPENJARVIS_API_KEY=${OPENJARVIS_API_KEY:?OPENJARVIS_API_KEY must be set}
     restart: unless-stopped
 ```
 
@@ -257,7 +242,6 @@ services:
       - openjarvis-data:/root/.openjarvis
 
 volumes:
-  ollama-models:
   openjarvis-data:
 ```
 
@@ -288,10 +272,8 @@ services:
               count: all
               capabilities: [gpu]
     environment:
-      - OPENJARVIS_ENGINE_DEFAULT=ollama
-      - OPENJARVIS_OLLAMA_HOST=http://ollama:11434
-    depends_on:
-      - ollama
+      - OPENJARVIS_ENGINE_DEFAULT=llamacpp
+      - OPENJARVIS_API_KEY=${OPENJARVIS_API_KEY:?OPENJARVIS_API_KEY must be set}
     restart: unless-stopped
 ```
 
@@ -346,7 +328,7 @@ The entrypoint is `ultron` and the default command is `serve --host 0.0.0.0 --po
 
 ```bash
 docker run -d -p 9000:9000 openjarvis:latest \
-  serve --host 0.0.0.0 --port 9000 --engine ollama --model qwen3:8b
+  serve --host 0.0.0.0 --port 9000 --engine llamacpp --model qwen3:8b
 ```
 
 Or in Docker Compose:
@@ -366,20 +348,17 @@ services:
 |----------------------|-----------------------------------------------------|
 | `--host`             | Bind address (default: from config, typically `0.0.0.0`) |
 | `--port`             | Port number (default: from config, typically `8000`)     |
-| `-e` / `--engine`    | Engine backend (`ollama`, `vllm`, `llamacpp`, `sglang`)  |
+| `-e` / `--engine`    | Engine backend (`llamacpp`, `vllm`, `sglang`, `mlx`, `lmstudio`) |
 | `-m` / `--model`     | Default model name                                       |
 | `-a` / `--agent`     | Agent for non-streaming requests (`simple`, `orchestrator`, `react`, `openhands`) |
 
-## Pulling Models
+## Serving Models
 
-After starting the Ollama container, you need to pull at least one model before the API server can serve requests:
-
-```bash
-docker compose exec ollama ollama pull qwen3:8b
-```
-
-Verify models are available through the API:
+Ultron does not download or manage model weights. Start an OpenAI-compatible
+inference server (for example `llama-server -m model.gguf --port 8080` or a
+vLLM deployment) with at least one model loaded, point Ultron at it, then
+verify the models are visible through the API:
 
 ```bash
-curl http://localhost:8000/v1/models
+curl -H "Authorization: Bearer $OPENJARVIS_API_KEY" http://localhost:8000/v1/models
 ```

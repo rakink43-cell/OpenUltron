@@ -14,7 +14,7 @@ class _FakeEngine:
         return self._models
 
 
-def test_server_model_falls_back_to_reachable_ollama_model() -> None:
+def test_server_model_falls_back_to_reachable_local_engine_model() -> None:
     cfg = UltronConfig()
     cfg.server.model = "mlx-community/Qwen2.5-7B-Instruct-4bit"
     cfg.intelligence.default_model = "mlx-community/Qwen2.5-7B-Instruct-4bit"

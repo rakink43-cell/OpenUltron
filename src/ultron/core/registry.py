@@ -164,7 +164,7 @@ class MinerRegistry(RegistryBase[Any]):
     Each provider implements the ``MiningProvider`` ABC defined in
     ``ultron.mining._stubs``. Registry keys are short lowercase strings
     such as ``"vllm-pearl"`` (CUDA + Hopper) and (future) ``"mlx-pearl"``,
-    ``"llamacpp-pearl-metal"``, ``"ollama-pearl"``.
+    ``"llamacpp-pearl-metal"``, ``"mlx-pearl"``.
     """
 
 

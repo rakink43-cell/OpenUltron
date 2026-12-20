@@ -42,16 +42,6 @@ _BACKENDS = {
         "platform": None,
         "default_port": 30000,
     },
-    "ollama": {
-        "display": "Ollama",
-        "package": "ollama",
-        "import_check": None,
-        "pip_spec": None,
-        "uv_extra": None,
-        "platform": None,
-        "default_port": 11434,
-        "binary": "ollama",
-    },
     "llamacpp": {
         "display": "llama.cpp",
         "package": "llama.cpp",
@@ -129,14 +119,14 @@ def _detect_backend() -> str | None:
                 return "mlx"
         except FileNotFoundError:
             pass
-        return "ollama"
+        return "llamacpp"
 
     if system == "linux":
         if shutil.which("nvidia-smi"):
             return "vllm"
-        return "ollama"
+        return "llamacpp"
 
-    return "ollama"
+    return "llamacpp"
 
 
 def _install_backend(backend: str, console: Console) -> bool:
@@ -183,19 +173,11 @@ def _install_backend(backend: str, console: Console) -> bool:
 
 
 def _install_binary_backend(backend: str, console: Console) -> bool:
-    """Guide the user through installing a binary backend (Ollama, llama.cpp)."""
+    """Guide the user through installing a binary backend (llama.cpp, exo, uzu)."""
     info = _BACKENDS[backend]
     binary = info["binary"]
 
     instructions = {
-        "ollama": (
-            "Install Ollama:\n"
-            "\n"
-            "  macOS / Linux:\n"
-            "    curl -fsSL https://ollama.com/install.sh | sh\n"
-            "\n"
-            "  Or download from: https://ollama.com/download"
-        ),
         "llamacpp": (
             "Install llama.cpp:\n"
             "\n"
@@ -228,24 +210,6 @@ def _install_binary_backend(backend: str, console: Console) -> bool:
         )
     )
 
-    if backend == "ollama":
-        import platform
-
-        system = platform.system().lower()
-        if system in ("linux", "darwin"):
-            if click.confirm("Run the Ollama install script now?", default=True):
-                console.print("[bold]Running Ollama installer...[/bold]")
-                result = subprocess.run(
-                    ["sh", "-c", "curl -fsSL https://ollama.com/install.sh | sh"],
-                )
-                if result.returncode == 0 and shutil.which("ollama"):
-                    console.print("[green]Ollama installed successfully.[/green]\n")
-                    return True
-                console.print(
-                    "[red]Installation may have failed. Check above for errors.[/red]"
-                )
-                return False
-
     console.print("[dim]Install manually and retry.[/dim]")
     return False
 
@@ -276,9 +240,6 @@ def _build_serve_command(backend: str, model: str, port: int) -> list[str]:
             "--port",
             str(port),
         ]
-
-    if backend == "ollama":
-        return ["ollama", "run", model]
 
     if backend == "llamacpp":
         return ["llama-server", "-m", model, "--port", str(port)]
@@ -343,7 +304,6 @@ def host(
     \b
       ultron host mlx-community/Qwen2.5-7B-4bit --backend mlx
       ultron host Qwen/Qwen3-8B --backend vllm
-      ultron host qwen3:8b --backend ollama
       ultron host meta-llama/Llama-3-8B -b sglang
     """
     console = Console()
@@ -394,11 +354,8 @@ def host(
     console.print(Panel(table, title="Hosting Model", border_style="green"))
     console.print()
 
-    if backend != "ollama":
-        console.print(f"[dim]The model server will be available at {host_url}[/dim]")
-        console.print(
-            "[dim]Ultron will auto-discover it. Press Ctrl+C to stop.[/dim]\n"
-        )
+    console.print(f"[dim]The model server will be available at {host_url}[/dim]")
+    console.print("[dim]Ultron will auto-discover it. Press Ctrl+C to stop.[/dim]\n")
 
     try:
         proc = subprocess.Popen(cmd)

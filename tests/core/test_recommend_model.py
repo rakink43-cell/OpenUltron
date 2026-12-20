@@ -42,7 +42,7 @@ class TestRecommendModelGpu:
             ram_gb=64.0,
             gpu=GpuInfo(vendor="nvidia", name="RTX 4090", vram_gb=24.0, count=1),
         )
-        result = recommend_model(hw, "ollama")
+        result = recommend_model(hw, "vllm")
         # available = 24 * 0.9 = 21.6 GB → ≤32 tier → qwen3.5:9b
         assert result == "qwen3.5:9b"
 
@@ -52,7 +52,7 @@ class TestRecommendModelGpu:
             ram_gb=32.0,
             gpu=GpuInfo(vendor="nvidia", name="RTX 3070", vram_gb=8.0, count=1),
         )
-        result = recommend_model(hw, "ollama")
+        result = recommend_model(hw, "vllm")
         # available = 8 * 0.9 = 7.2 GB → ≤8 tier → qwen3.5:2b
         assert result == "qwen3.5:2b"
 
@@ -62,7 +62,7 @@ class TestRecommendModelGpu:
             ram_gb=16.0,
             gpu=GpuInfo(vendor="nvidia", name="GTX 1650", vram_gb=4.0, count=1),
         )
-        result = recommend_model(hw, "ollama")
+        result = recommend_model(hw, "vllm")
         # available = 4 * 0.9 = 3.6 GB → ≤8 tier → qwen3.5:2b
         assert result == "qwen3.5:2b"
 
@@ -106,7 +106,7 @@ class TestRecommendModelEdgeCases:
 
     def test_no_ram_no_gpu(self) -> None:
         hw = HardwareInfo(platform="linux", ram_gb=0.0, gpu=None)
-        assert recommend_model(hw, "ollama") == ""
+        assert recommend_model(hw, "vllm") == ""
 
     def test_6gb_ram_picks_qwen35_2b(self) -> None:
         hw = HardwareInfo(platform="linux", ram_gb=6.0, gpu=None)

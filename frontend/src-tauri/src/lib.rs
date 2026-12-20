@@ -6,7 +6,6 @@ use tauri::Manager;
 use tauri_plugin_autostart::MacosLauncher;
 use tokio::sync::Mutex;
 
-const OLLAMA_PORT: u16 = 11434;
 const ULTRON_PORT: u16 = 8000;
 #[cfg(not(all(target_os = "windows", target_arch = "aarch64")))]
 const DESKTOP_UV_SYNC_COMMAND: &str =
@@ -15,103 +14,11 @@ const DESKTOP_UV_SYNC_COMMAND: &str =
 const DESKTOP_UV_SYNC_COMMAND: &str =
     "uv sync --python cpython-3.12-windows-x86_64-none --extra desktop --extra inference-cloud --extra inference-google --group desktop-native";
 
-/// Small, fast model used when startup needs a default Ollama tag.
-const STARTUP_MODEL: &str = "qwen3.5:4b";
-
-/// Tiny fallback model if even the startup model can't be pulled.
-const FALLBACK_MODEL: &str = "qwen3:0.6b";
-
-/// Qwen3.5 model variants, ordered smallest to largest.
-/// Each entry is (ollama_tag, approximate_download_size_gb, min_ram_gb).
-const QWEN35_MODELS: &[(&str, f64, f64)] = &[
-    ("qwen3.5:0.8b", 1.0, 4.0),
-    ("qwen3.5:2b", 2.7, 6.0),
-    ("qwen3.5:4b", 3.4, 8.0),
-    ("qwen3.5:9b", 6.6, 12.0),
-    ("qwen3.5:27b", 17.0, 24.0),
-    ("qwen3.5:35b", 24.0, 32.0),
-    ("qwen3.5:122b", 81.0, 96.0),
-];
-
-/// Get total system RAM in GB.
-fn total_ram_gb() -> f64 {
-    #[cfg(target_os = "macos")]
-    {
-        use std::process::Command;
-        if let Ok(output) = Command::new("sysctl").args(["-n", "hw.memsize"]).output() {
-            if let Ok(s) = String::from_utf8(output.stdout) {
-                if let Ok(bytes) = s.trim().parse::<u64>() {
-                    return bytes as f64 / (1024.0 * 1024.0 * 1024.0);
-                }
-            }
-        }
-    }
-    #[cfg(target_os = "linux")]
-    {
-        if let Ok(contents) = std::fs::read_to_string("/proc/meminfo") {
-            for line in contents.lines() {
-                if line.starts_with("MemTotal:") {
-                    if let Some(kb_str) = line.split_whitespace().nth(1) {
-                        if let Ok(kb) = kb_str.parse::<u64>() {
-                            return kb as f64 / (1024.0 * 1024.0);
-                        }
-                    }
-                }
-            }
-        }
-    }
-    #[cfg(target_os = "windows")]
-    {
-        use std::process::Command;
-        // wmic returns TotalVisibleMemorySize in KB
-        if let Ok(output) = Command::new("wmic")
-            .args(["OS", "get", "TotalVisibleMemorySize", "/value"])
-            .output()
-        {
-            if let Ok(s) = String::from_utf8(output.stdout) {
-                for line in s.lines() {
-                    if let Some(val) = line.strip_prefix("TotalVisibleMemorySize=") {
-                        if let Ok(kb) = val.trim().parse::<u64>() {
-                            return kb as f64 / (1024.0 * 1024.0);
-                        }
-                    }
-                }
-            }
-        }
-    }
-    8.0
-}
-
-/// Return the Qwen3.5 models that fit in `ram_gb`, smallest first.
-fn models_that_fit_in(ram_gb: f64) -> Vec<&'static str> {
-    QWEN35_MODELS
-        .iter()
-        .filter(|(_, _, min_ram)| ram_gb >= *min_ram)
-        .map(|(tag, _, _)| *tag)
-        .collect()
-}
-
-/// The default local model: the second-largest Qwen3.5 model that fits in
-/// `ram_gb`. Falls back to the only fitting model, or FALLBACK_MODEL if none
-/// fit. Deliberately NOT the largest — leaves RAM headroom for the OS/app.
-fn default_local_model(ram_gb: f64) -> &'static str {
-    let fitting = models_that_fit_in(ram_gb);
-    match fitting.len() {
-        0 => FALLBACK_MODEL,
-        1 => fitting[0],
-        n => fitting[n - 2],
-    }
-}
-
-/// A resolved boot plan derived purely from the inference config + RAM.
+/// A resolved boot plan derived purely from the inference config.
 /// Pure and side-effect-free so it can be unit-tested without spawning
 /// processes or touching the network.
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct BootPlan {
-    /// Whether to start and wait for the bundled Ollama.
-    launch_ollama: bool,
-    /// The preferred Ollama model (None for custom endpoints).
-    model_to_pull: Option<String>,
     /// Optional `(engine_key, bare_host)` override for a custom endpoint,
     /// e.g. `("lmstudio", "http://localhost:1234")`. Written into
     /// ~/.openjarvis/config.toml so `ultron serve` picks it up.
@@ -124,60 +31,34 @@ struct BootPlan {
 /// omits one (LM Studio is the canonical local server).
 const CUSTOM_FALLBACK_ENGINE: &str = "lmstudio";
 
-/// Decide what to launch/pull/serve from the inference config + system RAM.
-/// Pure: no I/O, no spawning.
-fn boot_plan(cfg: &InferenceConfig, ram_gb: f64) -> BootPlan {
-    match cfg.kind {
-        SourceKind::Ollama => {
-            let model = cfg
-                .model
-                .clone()
-                .unwrap_or_else(|| default_local_model(ram_gb).to_string());
-            BootPlan {
-                launch_ollama: true,
-                model_to_pull: Some(model.clone()),
-                engine_host: None,
-                serve_args: vec![
-                    "--engine".into(),
-                    "ollama".into(),
-                    "--model".into(),
-                    model,
-                    "--agent".into(),
-                    "orchestrator".into(),
-                ],
-            }
-        }
-        SourceKind::Custom => {
-            let engine = cfg
-                .engine
-                .clone()
-                .unwrap_or_else(|| CUSTOM_FALLBACK_ENGINE.to_string());
-            // Record (engine_key, bare_host) only when a host is configured, so
-            // boot can write `[engine.<key>] host = ...` into config.toml. An
-            // empty host is dropped (no override).
-            let engine_host = cfg
-                .host
-                .clone()
-                .filter(|h| !h.is_empty())
-                .map(|h| (engine.clone(), h));
-            // `model` may be empty if the config is malformed; `ultron serve`
-            // surfaces a clear error then (there is no universal default model
-            // for an arbitrary endpoint).
-            let model = cfg.model.clone().unwrap_or_default();
-            BootPlan {
-                launch_ollama: false,
-                model_to_pull: None,
-                engine_host,
-                serve_args: vec![
-                    "--engine".into(),
-                    engine,
-                    "--model".into(),
-                    model,
-                    "--agent".into(),
-                    "orchestrator".into(),
-                ],
-            }
-        }
+/// Decide what to serve from the inference config. Pure: no I/O, no spawning.
+fn boot_plan(cfg: &InferenceConfig) -> BootPlan {
+    let engine = cfg
+        .engine
+        .clone()
+        .unwrap_or_else(|| CUSTOM_FALLBACK_ENGINE.to_string());
+    // Record (engine_key, bare_host) only when a host is configured, so
+    // boot can write `[engine.<key>] host = ...` into config.toml. An
+    // empty host is dropped (no override).
+    let engine_host = cfg
+        .host
+        .clone()
+        .filter(|h| !h.is_empty())
+        .map(|h| (engine.clone(), h));
+    // `model` may be empty if the config is malformed; `ultron serve`
+    // surfaces a clear error then (there is no universal default model
+    // for an arbitrary endpoint).
+    let model = cfg.model.clone().unwrap_or_default();
+    BootPlan {
+        engine_host,
+        serve_args: vec![
+            "--engine".into(),
+            engine,
+            "--model".into(),
+            model,
+            "--agent".into(),
+            "orchestrator".into(),
+        ],
     }
 }
 
@@ -192,20 +73,6 @@ fn home_dir() -> String {
 /// macOS .app bundles don't inherit the shell PATH, so we probe manually.
 fn resolve_bin(name: &str) -> String {
     let home = home_dir();
-
-    // Tauri installs the Windows ARM64 sidecar beside the desktop executable.
-    // Prefer the bundled runtime over an unrelated Ollama install on PATH.
-    #[cfg(all(target_os = "windows", target_arch = "aarch64"))]
-    if name == "ollama" {
-        if let Ok(exe) = std::env::current_exe() {
-            if let Some(dir) = exe.parent() {
-                let sidecar = dir.join("ollama.exe");
-                if sidecar.is_file() {
-                    return sidecar.to_string_lossy().into_owned();
-                }
-            }
-        }
-    }
 
     #[cfg(not(target_os = "windows"))]
     let candidates = vec![
@@ -234,8 +101,6 @@ fn resolve_bin(name: &str) -> String {
             // Generic program locations
             format!("{localappdata}\\Programs\\{name}\\{name}.exe"),
             format!("{programfiles}\\{name}\\{name}.exe"),
-            // Ollama installs to LOCALAPPDATA on Windows
-            format!("{localappdata}\\Programs\\Ollama\\{name}.exe"),
             // uv installs via pip/pipx
             format!("{home}\\AppData\\Roaming\\Python\\Scripts\\{name}.exe"),
         ]
@@ -393,7 +258,7 @@ fn project_root_near_executable(exe: &std::path::Path) -> Option<std::path::Path
 }
 
 // ---------------------------------------------------------------------------
-// BackendManager — owns the Ollama + Ultron server child processes
+// BackendManager — owns the Ultron server child process
 // ---------------------------------------------------------------------------
 
 struct ChildHandle {
@@ -428,7 +293,6 @@ type StderrTail = Arc<Mutex<Vec<u8>>>;
 const STDERR_TAIL_LIMIT: usize = 16 * 1024;
 
 struct BackendManager {
-    ollama: Option<ChildHandle>,
     ultron: Option<ChildHandle>,
     ultron_stderr_tail: StderrTail,
     boot_task: Option<tauri::async_runtime::JoinHandle<()>>,
@@ -437,7 +301,6 @@ struct BackendManager {
 impl Default for BackendManager {
     fn default() -> Self {
         Self {
-            ollama: None,
             ultron: None,
             ultron_stderr_tail: Arc::new(Mutex::new(Vec::new())),
             boot_task: None,
@@ -458,10 +321,6 @@ impl BackendManager {
             h.kill().await;
         }
         self.ultron = None;
-        if let Some(ref mut h) = self.ollama {
-            h.kill().await;
-        }
-        self.ollama = None;
     }
 }
 
@@ -488,12 +347,11 @@ async fn start_managed_boot(backend: SharedBackend, status: SharedStatus) {
 struct SetupStatus {
     phase: String,
     detail: String,
-    ollama_ready: bool,
     server_ready: bool,
     model_ready: bool,
     error: Option<String>,
-    /// "unconfigured" | "ollama" | "custom" — lets the setup UI choose
-    /// between the consent screen and source-aware progress labels.
+    /// "unconfigured" | "custom" — lets the setup UI choose
+    /// source-aware progress labels.
     source: String,
     /// A fresh desktop install must collect an explicit source choice before
     /// any inference process is allowed to start.
@@ -505,7 +363,6 @@ impl Default for SetupStatus {
         Self {
             phase: "awaiting_source".into(),
             detail: "Choose where OpenUltron should run models.".into(),
-            ollama_ready: false,
             server_ready: false,
             model_ready: false,
             error: None,
@@ -520,11 +377,7 @@ impl SetupStatus {
         Self {
             phase: "starting".into(),
             detail: "Initializing...".into(),
-            source: match cfg.kind {
-                SourceKind::Ollama => "ollama",
-                SourceKind::Custom => "custom",
-            }
-            .into(),
+            source: cfg.kind.as_str().into(),
             requires_source: false,
             ..Self::default()
         }
@@ -536,23 +389,6 @@ type SharedStatus = Arc<Mutex<SetupStatus>>;
 // ---------------------------------------------------------------------------
 // Health-check helpers
 // ---------------------------------------------------------------------------
-
-async fn wait_for_url(url: &str, timeout: Duration) -> bool {
-    let client = reqwest::Client::builder()
-        .timeout(Duration::from_secs(2))
-        .build()
-        .unwrap();
-    let deadline = tokio::time::Instant::now() + timeout;
-    while tokio::time::Instant::now() < deadline {
-        if let Ok(resp) = client.get(url).send().await {
-            if resp.status().is_success() {
-                return true;
-            }
-        }
-        tokio::time::sleep(Duration::from_millis(500)).await;
-    }
-    false
-}
 
 /// True if a custom OpenAI-compatible endpoint answers at all (any HTTP
 /// status counts — even a 404 proves the server is up). `host` is the bare
@@ -578,7 +414,7 @@ async fn endpoint_reachable(host: &str, timeout: Duration) -> bool {
 
 /// Outcome of waiting for `ultron serve` to become healthy.
 ///
-/// Unlike [`wait_for_url`] this differentiates "server is up but degraded"
+/// Unlike a plain URL probe this differentiates "server is up but degraded"
 /// (HTTP 503 — usually inference engine failed to load) from "server never
 /// came up" and from "child process died before serving anything", because
 /// each needs a different user-facing message.
@@ -704,110 +540,6 @@ async fn wait_for_ultron_health(
     }
 }
 
-async fn ollama_has_model(model: &str) -> bool {
-    let models = ollama_model_names().await;
-    matching_installed_model(&models, model).is_some()
-}
-
-fn parse_ollama_model_names(body: &serde_json::Value) -> Vec<String> {
-    body.get("models")
-        .and_then(|m| m.as_array())
-        .map(|models| {
-            models
-                .iter()
-                .filter_map(|m| {
-                    m.get("name")
-                        .or_else(|| m.get("model"))
-                        .and_then(|n| n.as_str())
-                })
-                .filter(|name| !name.trim().is_empty())
-                .map(|name| name.to_string())
-                .collect()
-        })
-        .unwrap_or_default()
-}
-
-fn model_names_match(installed: &str, requested: &str) -> bool {
-    installed == requested
-        || installed.strip_suffix(":latest") == Some(requested)
-        || requested.strip_suffix(":latest") == Some(installed)
-}
-
-fn matching_installed_model(models: &[String], requested: &str) -> Option<String> {
-    models
-        .iter()
-        .find(|model| model_names_match(model, requested))
-        .cloned()
-}
-
-fn model_name_looks_embedding_only(model: &str) -> bool {
-    let name = model.to_ascii_lowercase();
-    [
-        "embed",
-        "embedding",
-        "rerank",
-        "minilm",
-        "bge-",
-        "bge_",
-        "e5-",
-        "e5_",
-    ]
-    .iter()
-    .any(|marker| name.contains(marker))
-}
-
-fn preferred_installed_model(models: &[String]) -> Option<String> {
-    models
-        .iter()
-        .find(|model| !model.trim().is_empty() && !model_name_looks_embedding_only(model))
-        .or_else(|| models.iter().find(|model| !model.trim().is_empty()))
-        .cloned()
-}
-
-fn startup_installed_model(requested_model: &str, installed_models: &[String]) -> Option<String> {
-    matching_installed_model(installed_models, requested_model)
-        .or_else(|| preferred_installed_model(installed_models))
-}
-
-fn should_persist_resolved_model(cfg: &InferenceConfig) -> bool {
-    cfg.model
-        .as_deref()
-        .map(|model| model.trim().is_empty())
-        .unwrap_or(true)
-}
-
-async fn ollama_model_names() -> Vec<String> {
-    let url = format!("http://127.0.0.1:{}/api/tags", OLLAMA_PORT);
-    let client = reqwest::Client::builder()
-        .timeout(Duration::from_secs(5))
-        .build()
-        .unwrap();
-    if let Ok(resp) = client.get(&url).send().await {
-        if let Ok(body) = resp.json::<serde_json::Value>().await {
-            return parse_ollama_model_names(&body);
-        }
-    }
-    Vec::new()
-}
-
-async fn pull_model(model: &str) -> Result<(), String> {
-    let url = format!("http://127.0.0.1:{}/api/pull", OLLAMA_PORT);
-    let client = reqwest::Client::builder()
-        .timeout(Duration::from_secs(600))
-        .build()
-        .map_err(|e| e.to_string())?;
-    let resp = client
-        .post(&url)
-        .json(&serde_json::json!({"name": model, "stream": false}))
-        .send()
-        .await
-        .map_err(|e| format!("Pull request failed: {}", e))?;
-    if !resp.status().is_success() {
-        return Err(format!("Pull returned status {}", resp.status()));
-    }
-    Ok(())
-}
-
 // ---------------------------------------------------------------------------
 // uv sync error formatting (pure helpers — unit-tested, see #331)
 // ---------------------------------------------------------------------------
@@ -861,7 +593,7 @@ fn format_uv_sync_failure(root: &std::path::Path, exit_code: Option<i32>, stderr
 /// When the OpenUltron desktop binary is shipped as an AppImage, the AppImage
 /// runtime sets `LD_LIBRARY_PATH` (and friends) to the extracted-to-/tmp
 /// bundled lib dir. Any child we spawn inherits that env by default — but the
-/// children we spawn (`uv`, `ollama`, `git`) live outside the AppImage and
+/// children we spawn (`uv`, `git`) live outside the AppImage and
 /// must NOT load their shared libraries from the AppImage's bundle. The
 /// classic symptom: `uv` finds `python3`, `python3` tries to `import numpy`,
 /// numpy's `.so` files try to dlopen libstdc++/libssl/libcrypto, the linker
@@ -914,7 +646,7 @@ fn rust_toolchain_install_hint() -> &'static str {
 
 /// Windows ARM64 runs the current Python dependency stack under x64 emulation:
 /// the locked numpy/pyarrow and speech wheels do not support win_arm64.
-/// The Tauri shell and bundled Ollama remain native ARM64 processes.
+/// The Tauri shell remains a native ARM64 process.
 #[cfg_attr(
     not(all(target_os = "windows", target_arch = "aarch64")),
     allow(unused_variables)
@@ -1053,152 +785,21 @@ fn check_ultron_port_available() -> Result<(), String> {
 async fn boot_backend(backend: SharedBackend, status: SharedStatus) {
     // Never infer consent from a missing or malformed config. A fresh desktop
     // install must persist an explicit source choice before this function can
-    // launch Ollama, contact a custom endpoint, or download a model.
+    // contact an inference endpoint.
     let Some(mut cfg) = read_configured_inference_config() else {
         *status.lock().await = SetupStatus::default();
         return;
     };
     let mut pending_rollback = PendingInferenceRollback::new(&cfg);
-    let plan = boot_plan(&cfg, total_ram_gb());
+    let plan = boot_plan(&cfg);
     {
         let mut s = status.lock().await;
         *s = SetupStatus::starting(&cfg);
-        s.source = match cfg.kind {
-            SourceKind::Ollama => "ollama",
-            SourceKind::Custom => "custom",
-        }
-        .into();
+        s.source = cfg.kind.as_str().into();
     }
 
-    // For the Ollama path, model resolution may fall back to FALLBACK_MODEL; we
-    // record what is actually available here so the serve command below uses
-    // it instead of the originally-planned tag. None on the custom path.
-    let mut serve_model_override: Option<String> = None;
-
-    if plan.launch_ollama {
-        // Phase 1: Start Ollama
-        {
-            let mut s = status.lock().await;
-            s.phase = "ollama".into();
-            s.detail = "Starting inference engine...".into();
-        }
-
-        // Try the bundled sidecar first, fall back to system ollama
-        let ollama_child = {
-            let ollama_bin = resolve_bin("ollama");
-            let mut sidecar_cmd = tokio::process::Command::new(&ollama_bin);
-            sidecar_cmd
-                .arg("serve")
-                .env("OLLAMA_HOST", format!("127.0.0.1:{}", OLLAMA_PORT))
-                .stdout(std::process::Stdio::null())
-                .stderr(std::process::Stdio::null());
-            // Avoid LD_LIBRARY_PATH leak when running inside an AppImage (#455).
-            prepare_subprocess_for_appimage(&mut sidecar_cmd);
-            match spawn_owned_child(&mut sidecar_cmd) {
-                Ok(child) => Some(child),
-                Err(_) => None,
-            }
-        };
-
-        if let Some(child) = ollama_child {
-            backend.lock().await.ollama = Some(ChildHandle { child });
-        }
-
-        let ollama_url = format!("http://127.0.0.1:{}/api/tags", OLLAMA_PORT);
-        if !wait_for_url(&ollama_url, Duration::from_secs(30)).await {
-            let mut s = status.lock().await;
-            s.error = Some("Could not start Ollama. Install it from https://ollama.com".into());
-            return;
-        }
-
-        {
-            let mut s = status.lock().await;
-            s.ollama_ready = true;
-            s.detail = "Inference engine ready.".into();
-        }
-
-        // Phase 2: Resolve one model to serve. Prefer an installed model on
-        // first run so startup does not depend on a download succeeding.
-        let model = plan
-            .model_to_pull
-            .clone()
-            .unwrap_or_else(|| STARTUP_MODEL.to_string());
-        {
-            let mut s = status.lock().await;
-            s.phase = "model".into();
-            s.detail = format!("Checking for {}...", model);
-        }
-
-        let installed_models = ollama_model_names().await;
-        let resolved_model = if let Some(installed) =
-            startup_installed_model(&model, &installed_models)
-        {
-            installed
-        } else {
-            {
-                let mut s = status.lock().await;
-                s.detail = format!("Downloading {}... (this may take a minute)", model);
-            }
-            match pull_model(&model).await {
-                Ok(()) => model.clone(),
-                Err(e) => {
-                    eprintln!("Warning: failed to pull {}: {}", model, e);
-
-                    // If a local model appeared while pulling, use it instead of
-                    // making startup depend on another network pull.
-                    if let Some(installed) = preferred_installed_model(&ollama_model_names().await)
-                    {
-                        installed
-                    } else if ollama_has_model(FALLBACK_MODEL).await {
-                        FALLBACK_MODEL.to_string()
-                    } else {
-                        {
-                            let mut s = status.lock().await;
-                            s.detail = format!("Downloading {}...", FALLBACK_MODEL);
-                        }
-                        if let Err(e2) = pull_model(FALLBACK_MODEL).await {
-                            if let Some(installed) =
-                                preferred_installed_model(&ollama_model_names().await)
-                            {
-                                installed
-                            } else {
-                                let mut s = status.lock().await;
-                                s.error = Some(format!("Failed to download model: {}", e2));
-                                return;
-                            }
-                        } else {
-                            FALLBACK_MODEL.to_string()
-                        }
-                    }
-                }
-            }
-        };
-
-        if resolved_model != model {
-            let mut s = status.lock().await;
-            s.detail = format!("Using installed model {}.", resolved_model);
-        }
-
-        serve_model_override = Some(resolved_model.clone());
-
-        // Persist only first-run/default resolution. If the user explicitly
-        // configured a model, do not overwrite that choice with a temporary
-        // fallback selected just to keep startup nonfatal.
-        if should_persist_resolved_model(&cfg) {
-            let mut persisted = cfg.clone();
-            persisted.model = Some(resolved_model);
-            if write_inference_config(&persisted).is_ok() {
-                cfg = persisted;
-            }
-        }
-
-        {
-            let mut s = status.lock().await;
-            s.model_ready = true;
-            s.detail = "Model ready.".into();
-        }
-    } else {
-        // Custom OpenAI-compatible endpoint: never start Ollama, never download.
+    {
+        // OpenAI-compatible endpoint: never download or launch a model runtime.
         let host = plan
             .engine_host
             .as_ref()
@@ -1234,7 +835,6 @@ async fn boot_backend(backend: SharedBackend, status: SharedStatus) {
         }
         {
             let mut s = status.lock().await;
-            s.ollama_ready = true;
             s.model_ready = true;
             s.detail = "Connected to custom endpoint.".into();
         }
@@ -1443,7 +1043,7 @@ async fn boot_backend(backend: SharedBackend, status: SharedStatus) {
                     }
                     // Attach to the existing healthy server. Mark every
                     // pre-spawn step done so the setup UI doesn't show a
-                    // half-progress bar (model_ready / ollama_ready stay
+                    // half-progress bar (model_ready stays
                     // false otherwise because we skipped those steps).
                     if let Err(err) = pending_rollback.confirm(&mut cfg) {
                         let mut s = status.lock().await;
@@ -1456,7 +1056,6 @@ async fn boot_backend(backend: SharedBackend, status: SharedStatus) {
                         format!("Connected to existing API server on port {}.", ULTRON_PORT,);
                     s.server_ready = true;
                     s.model_ready = true;
-                    s.ollama_ready = true;
                     return;
                 }
             }
@@ -1588,19 +1187,6 @@ async fn boot_backend(backend: SharedBackend, status: SharedStatus) {
         ULTRON_PORT.to_string(),
     ];
     serve_argv.extend(plan.serve_args.iter().cloned());
-    // If the Ollama pull fell back to a different tag than planned, serve the
-    // tag that is actually present. boot_plan always emits `--model` followed
-    // immediately by its value, so `i + 1` is in bounds.
-    if let Some(m) = &serve_model_override {
-        match serve_argv.iter().position(|a| a == "--model") {
-            Some(i) if i + 1 < serve_argv.len() => serve_argv[i + 1] = m.clone(),
-            _ => eprintln!(
-                "Warning: resolved model {:?} could not be applied; \
-                 '--model <value>' not found in serve args {:?}",
-                m, serve_argv
-            ),
-        }
-    }
     cmd.args(&serve_argv)
         .stdout(std::process::Stdio::null())
         .stderr(std::process::Stdio::piped())
@@ -1736,8 +1322,7 @@ async fn boot_backend(backend: SharedBackend, status: SharedStatus) {
     // un-cancellable background task — so the app silently consumed tens of
     // gigabytes with no way to stop short of deleting it. The startup model
     // pulled in Phase 2 is enough to make the app fully usable; additional
-    // models are now opt-in (Settings → "ollama pull <model>", or the
-    // `pull_model` command invoked from the UI).
+    // models are opt-in in whatever OpenAI-compatible backend the user runs.
 }
 
 // ---------------------------------------------------------------------------
@@ -2466,9 +2051,8 @@ async fn set_inference_source(
     pending: Option<bool>,
 ) -> Result<(), String> {
     let kind = match kind.as_str() {
-        "ollama" => SourceKind::Ollama,
         "custom" => SourceKind::Custom,
-        other => return Err(format!("Unknown inference source kind: {:?}", other)),
+        other => return Err(format!("Unsupported inference source kind: {:?}", other)),
     };
     let cfg = InferenceConfig {
         kind,
@@ -2497,35 +2081,6 @@ async fn set_inference_source(
     }
 }
 
-/// Pull a model via Ollama (called from frontend download button).
-#[tauri::command]
-async fn pull_ollama_model(model_name: String) -> Result<serde_json::Value, String> {
-    pull_model(&model_name)
-        .await
-        .map_err(|e| format!("Failed to pull {}: {}", model_name, e))?;
-    Ok(serde_json::json!({"status": "ok", "model": model_name}))
-}
-
-/// Delete a model from Ollama.
-#[tauri::command]
-async fn delete_ollama_model(model_name: String) -> Result<serde_json::Value, String> {
-    let url = format!("http://127.0.0.1:{}/api/delete", OLLAMA_PORT);
-    let client = reqwest::Client::builder()
-        .timeout(Duration::from_secs(30))
-        .build()
-        .map_err(|e| e.to_string())?;
-    let resp = client
-        .delete(&url)
-        .json(&serde_json::json!({"name": model_name}))
-        .send()
-        .await
-        .map_err(|e| format!("Delete failed: {}", e))?;
-    if !resp.status().is_success() {
-        return Err(format!("Delete returned status {}", resp.status()));
-    }
-    Ok(serde_json::json!({"status": "deleted", "model": model_name}))
-}
-
 // ---------------------------------------------------------------------------
 // Inference-source selection (~/.openjarvis/inference.json)
 // ---------------------------------------------------------------------------
@@ -2533,13 +2088,20 @@ async fn delete_ollama_model(model_name: String) -> Result<serde_json::Value, St
 #[derive(serde::Serialize, serde::Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
 #[serde(rename_all = "lowercase")]
 enum SourceKind {
-    Ollama,
     Custom,
+}
+
+impl SourceKind {
+    fn as_str(self) -> &'static str {
+        match self {
+            SourceKind::Custom => "custom",
+        }
+    }
 }
 
 impl Default for SourceKind {
     fn default() -> Self {
-        SourceKind::Ollama
+        SourceKind::Custom
     }
 }
 
@@ -2847,7 +2409,7 @@ impl Drop for PendingInferenceRollback {
 
 /// Parse only an explicitly persisted source choice. Missing/invalid config is
 /// intentionally `None`: callers on the boot path must wait for setup rather
-/// than silently falling back to Ollama.
+/// than silently falling back to a default endpoint.
 fn parse_configured_inference_config(text: &str) -> Option<InferenceConfig> {
     let value = serde_json::from_str::<serde_json::Value>(text).ok()?;
     if !value.as_object()?.contains_key("kind") {
@@ -2862,7 +2424,7 @@ fn read_configured_inference_config() -> Option<InferenceConfig> {
         .and_then(|text| parse_configured_inference_config(&text))
 }
 
-/// Read the on-disk inference config, or the Ollama default if absent.
+/// Read the on-disk inference config, or the default if absent.
 fn read_inference_config() -> InferenceConfig {
     read_configured_inference_config().unwrap_or_default()
 }
@@ -3466,8 +3028,6 @@ pub fn run() {
             submit_savings,
             transcribe_audio,
             speech_health,
-            pull_ollama_model,
-            delete_ollama_model,
             save_cloud_key,
             get_cloud_key_status,
             get_inference_source,
@@ -3495,17 +3055,15 @@ pub fn run() {
 #[cfg(test)]
 mod tests {
     use super::{
-        boot_plan, default_local_model, discard_pending_inference_setup_at,
+        boot_plan, discard_pending_inference_setup_at,
         format_extension_import_failure, format_missing_rust_toolchain, format_port_unavailable,
         format_uv_sync_failure, format_uv_sync_spawn_error, managed_cloud_key_names,
-        matching_installed_model, model_names_match, normalize_host,
-        parse_configured_inference_config, parse_ollama_model_names,
-        persist_confirmed_inference_config_at, preferred_installed_model,
-        project_root_near_executable, reload_cloud_keys_for_owned_backend_at,
-        should_persist_resolved_model, spawn_owned_child, stage_pending_inference_config_at,
-        startup_installed_model, upsert_engine_host, uv_sync_stderr_tail, BackendManager,
-        InferenceConfig, InferenceCredentialStore, PendingInferenceRollback, SetupStatus,
-        SourceKind, DESKTOP_UV_SYNC_COMMAND, PENDING_INFERENCE_API_KEY,
+        normalize_host, parse_configured_inference_config,
+        persist_confirmed_inference_config_at, project_root_near_executable,
+        reload_cloud_keys_for_owned_backend_at, spawn_owned_child,
+        stage_pending_inference_config_at, upsert_engine_host, uv_sync_stderr_tail,
+        BackendManager, InferenceConfig, InferenceCredentialStore, PendingInferenceRollback,
+        SetupStatus, SourceKind, DESKTOP_UV_SYNC_COMMAND, PENDING_INFERENCE_API_KEY,
     };
     use std::collections::HashMap;
     use std::path::Path;
@@ -3700,123 +3258,13 @@ mod tests {
     }
 
     #[test]
-    fn default_local_model_picks_second_largest_that_fits() {
-        // QWEN35_MODELS min_ram ladder: 4,6,8,12,24,32,96 GB
-        assert_eq!(default_local_model(4.0), "qwen3.5:0.8b"); // only one fits
-        assert_eq!(default_local_model(8.0), "qwen3.5:2b"); // fits 0.8/2/4 → 2nd-largest
-        assert_eq!(default_local_model(16.0), "qwen3.5:4b"); // fits ..9b → 2nd-largest
-        assert_eq!(default_local_model(32.0), "qwen3.5:27b"); // fits 0.8/2/4/9/27/35b → 2nd-largest is 27b
-        assert_eq!(default_local_model(128.0), "qwen3.5:35b"); // fits all → 2nd-largest
-    }
-
-    #[test]
-    fn default_local_model_falls_back_when_nothing_fits() {
-        assert_eq!(default_local_model(1.0), super::FALLBACK_MODEL);
-    }
-
-    #[test]
-    fn parse_ollama_model_names_reads_nonempty_names() {
-        let body = serde_json::json!({
-            "models": [
-                {"name": "llama3.2:latest"},
-                {"name": ""},
-                {"name": "qwen3.5:4b"},
-                {"model": "mistral:latest"}
-            ]
-        });
-        assert_eq!(
-            parse_ollama_model_names(&body),
-            vec![
-                "llama3.2:latest".to_string(),
-                "qwen3.5:4b".to_string(),
-                "mistral:latest".to_string()
-            ]
-        );
-    }
-
-    #[test]
-    fn model_names_match_treats_latest_as_optional() {
-        assert!(model_names_match("llama3.2:latest", "llama3.2"));
-        assert!(model_names_match("llama3.2", "llama3.2:latest"));
-        assert!(model_names_match("qwen3.5:4b", "qwen3.5:4b"));
-        assert!(!model_names_match("llama3.2:latest", "qwen3.5:4b"));
-    }
-
-    #[test]
-    fn installed_model_helpers_pick_matching_or_first_model() {
-        let models = vec!["llama3.2:latest".to_string(), "qwen3.5:4b".to_string()];
-        assert_eq!(
-            matching_installed_model(&models, "llama3.2"),
-            Some("llama3.2:latest".to_string())
-        );
-        assert_eq!(
-            preferred_installed_model(&models),
-            Some("llama3.2:latest".to_string())
-        );
-    }
-
-    #[test]
-    fn preferred_installed_model_skips_embedding_names_when_chat_model_exists() {
-        let models = vec![
-            "nomic-embed-text:latest".to_string(),
-            "llama3.2:latest".to_string(),
-        ];
-        assert_eq!(
-            preferred_installed_model(&models),
-            Some("llama3.2:latest".to_string())
-        );
-    }
-
-    #[test]
-    fn startup_installed_model_uses_existing_model_for_defaults() {
-        let models = vec!["llama3.2:latest".to_string()];
-        assert_eq!(
-            startup_installed_model("qwen3.5:4b", &models),
-            Some("llama3.2:latest".to_string())
-        );
-    }
-
-    #[test]
-    fn startup_installed_model_uses_existing_model_when_configured_model_missing() {
-        let models = vec!["llama3.2:latest".to_string()];
-        assert_eq!(
-            startup_installed_model("qwen3.5:4b", &models),
-            Some("llama3.2:latest".to_string())
-        );
-    }
-
-    #[test]
-    fn resolved_model_is_only_persisted_when_no_model_was_configured() {
-        let default_cfg = InferenceConfig {
-            kind: SourceKind::Ollama,
-            ..Default::default()
-        };
-        assert!(should_persist_resolved_model(&default_cfg));
-
-        let empty_cfg = InferenceConfig {
-            kind: SourceKind::Ollama,
-            model: Some(" ".into()),
-            ..Default::default()
-        };
-        assert!(should_persist_resolved_model(&empty_cfg));
-
-        let user_cfg = InferenceConfig {
-            kind: SourceKind::Ollama,
-            model: Some("qwen3.5:9b".into()),
-            ..Default::default()
-        };
-        assert!(!should_persist_resolved_model(&user_cfg));
-    }
-
-    #[test]
     fn startup_requires_an_explicit_valid_source_config() {
         assert!(parse_configured_inference_config("").is_none());
         assert!(parse_configured_inference_config("not json").is_none());
         assert!(parse_configured_inference_config("{}").is_none());
 
-        let ollama = parse_configured_inference_config(r#"{"kind":"ollama"}"#).unwrap();
-        assert!(matches!(ollama.kind, SourceKind::Ollama));
-        assert!(ollama.confirmed, "legacy explicit configs remain trusted");
+        // The removed Ollama source kind is no longer a valid persisted choice.
+        assert!(parse_configured_inference_config(r#"{"kind":"ollama"}"#).is_none());
 
         let custom = parse_configured_inference_config(
             r#"{"kind":"custom","model":"m","host":"http://localhost:1234"}"#,
@@ -3838,7 +3286,6 @@ mod tests {
         assert!(status.requires_source);
         assert_eq!(status.phase, "awaiting_source");
         assert_eq!(status.source, "unconfigured");
-        assert!(!status.ollama_ready);
         assert!(!status.model_ready);
         assert!(!status.server_ready);
     }
@@ -3888,42 +3335,7 @@ mod tests {
     }
 
     #[test]
-    fn boot_plan_ollama_launches_and_pulls_one_model() {
-        let cfg = InferenceConfig {
-            kind: SourceKind::Ollama,
-            ..Default::default()
-        };
-        let plan = boot_plan(&cfg, 16.0);
-        assert!(plan.launch_ollama);
-        assert_eq!(plan.model_to_pull.as_deref(), Some("qwen3.5:4b"));
-        assert!(plan.engine_host.is_none());
-        assert!(plan
-            .serve_args
-            .windows(2)
-            .any(|w| w == ["--engine", "ollama"]));
-        assert!(plan
-            .serve_args
-            .windows(2)
-            .any(|w| w == ["--model", "qwen3.5:4b"]));
-        assert!(plan
-            .serve_args
-            .windows(2)
-            .any(|w| w == ["--agent", "orchestrator"]));
-    }
-
-    #[test]
-    fn boot_plan_ollama_respects_pinned_model() {
-        let cfg = InferenceConfig {
-            kind: SourceKind::Ollama,
-            model: Some("qwen3.5:9b".into()),
-            ..Default::default()
-        };
-        let plan = boot_plan(&cfg, 16.0);
-        assert_eq!(plan.model_to_pull.as_deref(), Some("qwen3.5:9b"));
-    }
-
-    #[test]
-    fn boot_plan_custom_skips_ollama_and_sets_engine_host() {
+    fn boot_plan_custom_sets_engine_host() {
         let cfg = InferenceConfig {
             kind: SourceKind::Custom,
             confirmed: true,
@@ -3931,9 +3343,7 @@ mod tests {
             host: Some("http://localhost:1234".into()),
             engine: Some("lmstudio".into()),
         };
-        let plan = boot_plan(&cfg, 16.0);
-        assert!(!plan.launch_ollama);
-        assert!(plan.model_to_pull.is_none());
+        let plan = boot_plan(&cfg);
         assert_eq!(
             plan.engine_host,
             Some(("lmstudio".to_string(), "http://localhost:1234".to_string()))
@@ -3961,7 +3371,7 @@ mod tests {
             host: Some("http://h:1".into()),
             engine: None,
         };
-        let plan = boot_plan(&cfg, 16.0);
+        let plan = boot_plan(&cfg);
         assert_eq!(plan.engine_host.as_ref().unwrap().0, "lmstudio");
         assert!(plan
             .serve_args
@@ -3979,7 +3389,7 @@ mod tests {
             host: None,
             engine: Some("lmstudio".into()),
         };
-        let plan = boot_plan(&cfg, 16.0);
+        let plan = boot_plan(&cfg);
         assert!(plan.engine_host.is_none());
     }
 
@@ -4017,11 +3427,11 @@ mod tests {
         let committed_path = root.join("committed.json");
         std::fs::write(&committed_path, "pending").unwrap();
         let mut staged = InferenceConfig {
-            kind: SourceKind::Ollama,
+            kind: SourceKind::Custom,
             confirmed: false,
             model: Some("qwen3.5:4b".into()),
-            host: None,
-            engine: None,
+            host: Some("http://localhost:1234".into()),
+            engine: Some("lmstudio".into()),
         };
         {
             let mut rollback = PendingInferenceRollback::at_path(&staged, committed_path.clone());
@@ -4347,17 +3757,6 @@ mod tests {
             "an aborted boot task left its not-yet-registered child running"
         );
         std::fs::remove_dir_all(root).unwrap();
-    }
-
-    #[test]
-    fn boot_plan_ollama_uses_fallback_model_on_low_ram() {
-        // Below the smallest model's min_ram → default_local_model → FALLBACK_MODEL.
-        let cfg = InferenceConfig {
-            kind: SourceKind::Ollama,
-            ..Default::default()
-        };
-        let plan = boot_plan(&cfg, 1.0);
-        assert_eq!(plan.model_to_pull.as_deref(), Some(super::FALLBACK_MODEL));
     }
 
     #[test]

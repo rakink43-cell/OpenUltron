@@ -280,13 +280,13 @@ def test_chat_session_ended_properties_pass() -> None:
             "unique_models": 1,
             "error_count": 0,
             "model_hash": "8754b77c7eee26e4",
-            "engine": "ollama",
+            "engine": "vllm",
             "duration_ms": 60000,
         },
     )
     assert cleaned["turn_count"] == 5
     assert cleaned["model_hash"] == "8754b77c7eee26e4"
-    assert cleaned["engine"] == "ollama"
+    assert cleaned["engine"] == "vllm"
 
 
 def test_chat_session_ended_rejects_bad_hash() -> None:

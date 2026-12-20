@@ -40,7 +40,8 @@ class TestHintFunctions:
     def test_hint_no_engine_includes_remote_tip(self):
         msg = hint_no_engine()
         assert "config set" in msg
-        assert "OLLAMA_HOST" in msg
+        assert "engine.<engine>.host" in msg
+        assert "ollama" not in msg.lower()
 
     def test_hint_no_engine_with_name_includes_remote_tip(self):
         msg = hint_no_engine("vllm")

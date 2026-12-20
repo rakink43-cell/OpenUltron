@@ -1,4 +1,4 @@
-"""Integration tests for CLI model picker and runtime panel paths."""
+"""Integration tests for CLI model picker paths."""
 
 from __future__ import annotations
 
@@ -11,12 +11,6 @@ from ultron.cli._model_switch import (
     resolve_chat_cli_model,
     variant_preset_model,
 )
-from ultron.cli._runtime_panel import (
-    ChatRuntimeOptions,
-    interactive_pick_runtime_options,
-    runtime_cli_options,
-    tty_wants_runtime_panel,
-)
 from ultron.cli.chat_cmd import chat
 from ultron.core.config import UltronConfig
 
@@ -26,7 +20,7 @@ def _chat_patches(engine: MagicMock, config: UltronConfig | None = None):
     cfg.intelligence.default_model = "default-m"
     return (
         patch("ultron.cli.chat_cmd.load_config", return_value=cfg),
-        patch("ultron.engine.get_engine", return_value=("ollama", engine)),
+        patch("ultron.engine.get_engine", return_value=("vllm", engine)),
         patch("ultron.intelligence.register_builtin_models"),
     )
 
@@ -73,93 +67,26 @@ class TestModelSwitchBranches:
         with (
             patch(
                 "ultron.engine.discover_engines",
-                return_value=[("ollama", eng)],
+                return_value=[("vllm", eng)],
             ),
             patch(
                 "ultron.engine.discover_models",
-                return_value={"ollama": ["discovered"]},
+                return_value={"vllm": ["discovered"]},
             ),
         ):
             m = resolve_chat_cli_model(
                 console=MagicMock(),
                 config=cfg,
                 engine=eng,
-                engine_name="ollama",
+                engine_name="vllm",
                 cli_model=None,
                 chat_variant="chat",
             )
         assert m == "discovered"
 
 
-class TestRuntimePanelBranches:
-    def test_summary_gpu_all_and_layers(self) -> None:
-        assert "all layers" in ChatRuntimeOptions(num_gpu=-1).summary(
-            engine_name="ollama"
-        )
-        assert "gpu=4 layers" in ChatRuntimeOptions(num_gpu=4).summary(
-            engine_name="ollama"
-        )
-        assert "gpu=default" in ChatRuntimeOptions().summary(engine_name="ollama")
-
-    def test_tty_skip_flag(self) -> None:
-        assert tty_wants_runtime_panel(True) is False
-
-    def test_interactive_runtime_ollama_full_flow(self) -> None:
-        console = MagicMock()
-        with patch(
-            "builtins.input",
-            side_effect=["65536", "0"],
-        ):
-            opts = interactive_pick_runtime_options(console, engine_name="ollama")
-        assert opts.num_ctx == 65536
-        assert opts.num_gpu == 0
-
-    def test_interactive_runtime_non_ollama_does_not_prompt(self) -> None:
-        console = MagicMock()
-        with patch("builtins.input") as read_input:
-            opts = interactive_pick_runtime_options(console, engine_name="vllm")
-        assert opts == ChatRuntimeOptions()
-        read_input.assert_not_called()
-
-    def test_interactive_runtime_ctx_interrupt(self) -> None:
-        with patch("builtins.input", side_effect=KeyboardInterrupt):
-            opts = interactive_pick_runtime_options(MagicMock(), engine_name="ollama")
-        assert opts == ChatRuntimeOptions()
-
-    def test_interactive_runtime_gpu_interrupt_keeps_ctx(self) -> None:
-        with patch("builtins.input", side_effect=["4096", KeyboardInterrupt]):
-            opts = interactive_pick_runtime_options(MagicMock(), engine_name="ollama")
-        assert opts.num_ctx == 4096
-        assert opts.num_gpu is None
-
-    def test_cli_flags_skip_prompts(self) -> None:
-        opts = interactive_pick_runtime_options(
-            MagicMock(),
-            engine_name="ollama",
-            cli_num_ctx=32_000,
-            cli_num_gpu=-1,
-        )
-        assert opts.to_engine_kwargs(engine_name="ollama") == {
-            "num_ctx": 32000,
-            "num_gpu": 999,
-        }
-
-    def test_runtime_cli_options_attached(self) -> None:
-        import click
-
-        @runtime_cli_options
-        @click.command()
-        def _cmd() -> None:
-            pass
-
-        param_names = [p.name for p in _cmd.params]
-        assert "num_ctx" in param_names
-        assert "num_gpu" in param_names
-        assert "skip_runtime_panel" in param_names
-
-
 class TestChatPickerIntegration:
-    def test_cloud_chat_never_receives_ollama_runtime_kwargs(self) -> None:
+    def test_cloud_chat_never_receives_local_runtime_kwargs(self) -> None:
         engine = MagicMock()
         engine.generate.return_value = {"content": "ok"}
         cfg = UltronConfig()
@@ -172,10 +99,6 @@ class TestChatPickerIntegration:
                 "ultron.cli._model_switch.tty_wants_model_picker",
                 return_value=False,
             ),
-            patch(
-                "ultron.cli._runtime_panel.tty_wants_runtime_panel",
-                return_value=True,
-            ) as wants_panel,
         ):
             result = CliRunner().invoke(
                 chat,
@@ -184,38 +107,24 @@ class TestChatPickerIntegration:
             )
 
         assert result.exit_code == 0
-        wants_panel.assert_not_called()
         engine.generate.assert_called_once()
         kwargs = engine.generate.call_args.kwargs
         assert kwargs["model"] == "gpt-4o-mini"
-        # Security engine wrappers may make their generic inference defaults
-        # explicit; cloud calls must still never inherit Ollama-only knobs.
+        # Runtime tuning knobs were removed with the runtime panel; cloud calls
+        # must never receive per-engine context/GPU overrides.
         assert "num_ctx" not in kwargs
         assert "num_gpu" not in kwargs
 
-    def test_cloud_chat_rejects_ollama_runtime_flags(self) -> None:
-        engine = MagicMock()
-        cfg = UltronConfig()
-        cfg.intelligence.default_model = "gpt-4o-mini"
-        with (
-            patch("ultron.cli.chat_cmd.load_config", return_value=cfg),
-            patch("ultron.engine.get_engine", return_value=("cloud", engine)),
-            patch("ultron.intelligence.register_builtin_models"),
-            patch(
-                "ultron.cli._model_switch.tty_wants_model_picker",
-                return_value=False,
-            ),
-        ):
-            result = CliRunner().invoke(
-                chat,
-                ["--agent", "none", "--num-ctx", "4096"],
-            )
+    def test_removed_runtime_flags_are_not_accepted(self) -> None:
+        result = CliRunner().invoke(
+            chat,
+            ["--agent", "none", "--num-ctx", "4096"],
+        )
 
         assert result.exit_code == 2
-        assert "supported only with --engine ollama" in result.output
-        engine.generate.assert_not_called()
+        assert "no such option" in result.output.lower()
 
-    def test_rich_markup_in_runtime_labels_is_rendered_literally(self) -> None:
+    def test_rich_markup_in_model_labels_is_rendered_literally(self) -> None:
         engine = MagicMock()
         engine.generate.return_value = {"content": "ok"}
         cfg = UltronConfig()
@@ -227,10 +136,6 @@ class TestChatPickerIntegration:
                 return_value=("[bold]engine[/bold]", engine),
             ),
             patch("ultron.intelligence.register_builtin_models"),
-            patch(
-                "ultron.cli._runtime_panel.tty_wants_runtime_panel",
-                return_value=False,
-            ),
         ):
             result = CliRunner().invoke(
                 chat,
@@ -265,20 +170,16 @@ class TestChatPickerIntegration:
                 "ultron.cli._model_switch.tty_wants_model_picker",
                 return_value=False,
             ),
-            patch(
-                "ultron.cli._runtime_panel.tty_wants_runtime_panel",
-                return_value=False,
-            ),
         ):
             result = CliRunner().invoke(
                 chat,
-                ["--num-ctx", "8192", "--num-gpu", "0"],
+                ["--agent", "none"],
                 input="/quit\n",
             )
         assert result.exit_code == 0
         assert "failed" not in result.output.lower()
 
-    def test_picker_selects_model_and_shows_runtime_banner(self) -> None:
+    def test_picker_selects_model_and_shows_banner(self) -> None:
         engine = MagicMock()
         engine.list_models.return_value = ["picked-model"]
         engine.generate.return_value = {"content": "hi"}
@@ -292,10 +193,6 @@ class TestChatPickerIntegration:
                 return_value=True,
             ),
             patch(
-                "ultron.cli._runtime_panel.tty_wants_runtime_panel",
-                return_value=False,
-            ),
-            patch(
                 "ultron.cli._model_switch.interactive_pick_model",
                 return_value="picked-model",
             ),
@@ -303,50 +200,10 @@ class TestChatPickerIntegration:
             result = CliRunner().invoke(
                 chat,
                 ["--agent", "none"],
-                input="/model\n/runtime\n/quit\n",
+                input="/model\n/quit\n",
             )
         assert result.exit_code == 0
         assert "picked-model" in result.output
-        assert "Runtime:" in result.output
-
-    def test_num_ctx_num_gpu_cli_bypasses_panel(self) -> None:
-        engine = MagicMock()
-        engine.generate.return_value = {"content": "ok"}
-        p = _chat_patches(engine)
-        with (
-            p[0],
-            p[1],
-            p[2],
-            patch(
-                "ultron.cli._model_switch.tty_wants_model_picker",
-                return_value=False,
-            ),
-            patch(
-                "ultron.cli._runtime_panel.tty_wants_runtime_panel",
-                return_value=True,
-            ),
-        ):
-            result = CliRunner().invoke(
-                chat,
-                [
-                    "--agent",
-                    "none",
-                    "-m",
-                    "m1",
-                    "--num-ctx",
-                    "12000",
-                    "--num-gpu",
-                    "8",
-                ],
-                input="hello\n/runtime\n/quit\n",
-            )
-        assert result.exit_code == 0
-        assert "ctx=12,000" in result.output
-        assert "gpu=8 layers" in result.output
-        engine.generate.assert_called_once()
-        call_kw = engine.generate.call_args[1]
-        assert call_kw.get("num_ctx") == 12000
-        assert call_kw.get("num_gpu") == 8
 
     def test_no_model_available_exits(self) -> None:
         engine = MagicMock()
@@ -359,10 +216,6 @@ class TestChatPickerIntegration:
             p[2],
             patch(
                 "ultron.cli._model_switch.tty_wants_model_picker",
-                return_value=False,
-            ),
-            patch(
-                "ultron.cli._runtime_panel.tty_wants_runtime_panel",
                 return_value=False,
             ),
             patch(
@@ -386,10 +239,6 @@ class TestChatPickerIntegration:
             p[2],
             patch(
                 "ultron.cli._model_switch.tty_wants_model_picker",
-                return_value=False,
-            ),
-            patch(
-                "ultron.cli._runtime_panel.tty_wants_runtime_panel",
                 return_value=False,
             ),
         ):

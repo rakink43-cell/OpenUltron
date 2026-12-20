@@ -140,7 +140,7 @@ resolved = get_engine(config, engine_key)
 The discovery process:
 
 1. If a specific engine was requested (`--engine` flag), try that engine
-2. Otherwise, try the default engine from config (e.g., `"ollama"`)
+2. Otherwise, try the default engine from config (e.g., `"llamacpp"`)
 3. If the default is unhealthy, probe all registered engines and use the first healthy one
 4. If no engine is available, exit with an error message
 
@@ -283,13 +283,13 @@ The following events are published during a typical query in agent mode:
 
 ```
 AGENT_TURN_START    {agent: "orchestrator", input: "What is 2+2?"}
-INFERENCE_START     {model: "qwen3:8b", engine: "ollama", turn: 1}
-INFERENCE_END       {model: "qwen3:8b", engine: "ollama", turn: 1}
+INFERENCE_START     {model: "qwen3:8b", engine: "llamacpp", turn: 1}
+INFERENCE_END       {model: "qwen3:8b", engine: "llamacpp", turn: 1}
 TELEMETRY_RECORD    {model_id: "qwen3:8b", latency: 0.8, tokens: 150}
 TOOL_CALL_START     {tool: "calculator", arguments: {expression: "2+2"}}
 TOOL_CALL_END       {tool: "calculator", success: true, latency: 0.01}
-INFERENCE_START     {model: "qwen3:8b", engine: "ollama", turn: 2}
-INFERENCE_END       {model: "qwen3:8b", engine: "ollama", turn: 2}
+INFERENCE_START     {model: "qwen3:8b", engine: "llamacpp", turn: 2}
+INFERENCE_END       {model: "qwen3:8b", engine: "llamacpp", turn: 2}
 TELEMETRY_RECORD    {model_id: "qwen3:8b", latency: 0.5, tokens: 80}
 AGENT_TURN_END      {agent: "orchestrator", turns: 2, content_length: 12}
 TRACE_COMPLETE      {trace: Trace(...)}
@@ -304,7 +304,7 @@ The `Ultron` class in `sdk.py` provides the same query flow through a Python API
 ```python
 from ultron import Ultron
 
-j = Ultron(model="qwen3:8b", engine_key="ollama")
+j = Ultron(model="qwen3:8b", engine_key="llamacpp")
 
 # Direct mode
 response = j.ask("Hello")
@@ -322,7 +322,7 @@ result = j.ask_full("Hello")
 #     "content": "Hello! How can I help you?",
 #     "usage": {"prompt_tokens": 10, "completion_tokens": 15, "total_tokens": 25},
 #     "model": "qwen3:8b",
-#     "engine": "ollama",
+#     "engine": "llamacpp",
 # }
 
 j.close()

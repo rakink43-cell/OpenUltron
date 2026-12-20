@@ -14,7 +14,6 @@ logger = logging.getLogger(__name__)
 
 # Map registry keys to config host attribute (None = no host arg)
 _HOST_MAP: Dict[str, str | None] = {
-    "ollama": "ollama_host",
     "vllm": "vllm_host",
     "llamacpp": "llamacpp_host",
     "sglang": "sglang_host",

@@ -28,7 +28,7 @@ It's the first thing I read on my phone, while I'm still in bed. The brief used 
 
 ## What you'd need
 
-A laptop or mini-PC that stays on overnight, an inference engine (Ollama is the easy default), accounts on whichever surfaces you want summarized (Slack, Gmail, GitHub, Google Calendar), and a Discord (or Slack, or Telegram, or email) destination to post the brief to.
+A laptop or mini-PC that stays on overnight, an inference engine (llama.cpp or a cloud API key), accounts on whichever surfaces you want summarized (Slack, Gmail, GitHub, Google Calendar), and a Discord (or Slack, or Telegram, or email) destination to post the brief to.
 
 ## How I set this up
 

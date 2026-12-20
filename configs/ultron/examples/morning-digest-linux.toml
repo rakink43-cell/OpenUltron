@@ -1,16 +1,16 @@
-# Morning Digest — Linux / Cloud GPU with Ollama or vLLM
+# Morning Digest — Linux / Cloud GPU with llama.cpp or vLLM
 # Copy to ~/.openjarvis/config.toml and customize
 #
 # Requirements:
-#   - Ollama or vLLM running locally
+#   - llama.cpp or vLLM running locally
 #   - Cartesia or OpenAI API key for TTS
 
 [engine]
-default = "ollama"
+default = "llamacpp"
 # default = "vllm"     # Use vLLM for GPU servers
 
-[engine.ollama]
-host = "http://localhost:11434"
+[engine.llamacpp]
+host = "http://localhost:8080"
 
 # [engine.vllm]
 # host = "http://localhost:8001"

@@ -20,15 +20,15 @@ seed = 42
 
 [[models]]
 name = "granite3.3:8b"
-engine = "ollama"
+engine = "llamacpp"
 
 [[models]]
 name = "granite4.0-micro"
-engine = "ollama"
+engine = "llamacpp"
 
 [[models]]
 name = "granite4.0-h-small"
-engine = "ollama"
+engine = "llamacpp"
 
 [[benchmarks]]
 name = "email_triage"

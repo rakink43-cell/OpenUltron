@@ -142,9 +142,7 @@ def quickstart(force: bool) -> None:
     console.print("[bold cyan][4/5][/bold cyan] Checking for available models...")
     if not _check_model_available(active_engine):
         console.print("  [yellow]No models found.[/yellow]")
-        console.print(
-            "  Pull a model first (e.g. [bold]ollama pull qwen3.5:2b[/bold])."
-        )
+        console.print("  Start your inference engine and load a model first.")
         raise SystemExit(1)
     console.print("  [green]Models available.[/green]")
 

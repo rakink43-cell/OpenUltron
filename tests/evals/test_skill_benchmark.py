@@ -15,7 +15,7 @@ class TestSkillBenchmarkConfigDefaults:
         cfg = SkillBenchmarkConfig()
         assert cfg.benchmark == "pinchbench"
         assert cfg.model == "qwen3.5:9b"
-        assert cfg.engine == "ollama"
+        assert cfg.engine == "llamacpp"
         assert cfg.agent == "native_react"
         assert cfg.seeds == [42, 43, 44]
         assert cfg.max_samples is None

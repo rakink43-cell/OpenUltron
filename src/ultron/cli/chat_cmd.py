@@ -11,7 +11,6 @@ from rich.console import Console
 from rich.markdown import Markdown
 from rich.markup import escape
 
-from ultron.cli._runtime_panel import runtime_cli_options
 from ultron.cli._tool_names import resolve_tool_names
 from ultron.cli._voice_chat import VOICE_EXIT, VoiceSession, read_voice_input, speak
 from ultron.core.config import load_config
@@ -117,7 +116,6 @@ def _read_input(prompt: str = "You> ") -> Optional[str]:
     default=False,
     help="Enable voice I/O: mic input with silence detection + TTS response playback.",
 )
-@runtime_cli_options
 def chat(
     engine_key: str | None,
     model_name: str | None,
@@ -127,9 +125,6 @@ def chat(
     system_prompt: str | None,
     persona_name: str | None,
     voice_mode: bool,
-    num_ctx: int | None,
-    num_gpu: int | None,
-    skip_runtime_panel: bool,
 ) -> None:
     """Start an interactive multi-turn chat session.
 
@@ -142,7 +137,6 @@ def chat(
       /quit, /exit  — end session
       /clear        — clear conversation history
       /model        — show current model
-      /runtime      — Ollama context + GPU offload for this session
       /help         — show available commands
       /history      — show conversation history
 
@@ -201,29 +195,6 @@ def chat(
     if not model:
         console.print("[red]No model available.[/red]")
         sys.exit(1)
-
-    from ultron.cli._runtime_panel import (
-        ChatRuntimeOptions,
-        interactive_pick_runtime_options,
-        tty_wants_runtime_panel,
-    )
-
-    if engine_name != "ollama" and (num_ctx is not None or num_gpu is not None):
-        raise click.UsageError(
-            "--num-ctx and --num-gpu are supported only with --engine ollama"
-        )
-    if engine_name == "ollama" and tty_wants_runtime_panel(skip_runtime_panel):
-        runtime_opts = interactive_pick_runtime_options(
-            console,
-            engine_name=engine_name,
-            cli_num_ctx=num_ctx,
-            cli_num_gpu=num_gpu,
-        )
-    elif engine_name == "ollama" and (num_ctx is not None or num_gpu is not None):
-        runtime_opts = ChatRuntimeOptions(num_ctx=num_ctx, num_gpu=num_gpu)
-    else:
-        runtime_opts = ChatRuntimeOptions()
-    engine_kwargs = runtime_opts.to_engine_kwargs(engine_name=engine_name)
 
     # Interactive chat is a first-class tool execution path. Apply the same
     # configured engine guardrails, RBAC, rate limiting, and audit bus as ask,
@@ -327,10 +298,6 @@ def chat(
                     rate_limiter=security.rate_limiter,
                     agent_id=agent_key,
                 )
-                if agent is not None and engine_kwargs:
-                    # Agents like NativeReActAgent do not accept engine_options
-                    # in __init__; session opts live on BaseAgent._engine_options.
-                    setattr(agent, "_engine_options", dict(engine_kwargs))
         except Exception as exc:
             console.print(
                 f"[yellow]Agent '{_safe_rich_label(agent_key)}' failed: "
@@ -340,8 +307,8 @@ def chat(
             _close_mcp_clients(mcp_clients)
             mcp_clients = []
 
-    # Keep voice state outside the core chat path so picker/runtime changes can
-    # be layered independently. Loaded speech models live for this session.
+    # Keep voice state outside the core chat path so picker changes can be
+    # layered independently. Loaded speech models live for this session.
     voice_session = VoiceSession(config) if voice_mode else None
     if voice_session is not None and sys.stdin.isatty():
         # Overlap model loading with the user's first utterance instead of
@@ -360,7 +327,6 @@ def chat(
         f"  Engine: [cyan]{_safe_rich_label(engine_name)}[/cyan]  "
         f"Model: [cyan]{_safe_rich_label(model)}[/cyan]"
         f"  Agent: [cyan]{_safe_rich_label(agent_key or 'direct')}[/cyan]\n"
-        f"  Runtime: [cyan]{runtime_opts.summary(engine_name=engine_name)}[/cyan]\n"
         f"{voice_hint}"
         f"  Type /help for commands, /quit to exit.\n",
     )
@@ -456,20 +422,12 @@ def chat(
                 f"Engine: [cyan]{_safe_rich_label(engine_name)}[/cyan]"
             )
             continue
-        elif cmd == "/runtime":
-            console.print(
-                f"Runtime: [cyan]{runtime_opts.summary(engine_name=engine_name)}[/cyan]"
-            )
-            if engine_kwargs:
-                console.print(f"  engine kwargs: {engine_kwargs}")
-            continue
         elif cmd == "/help":
             console.print(
                 "[bold]Commands:[/bold]\n"
                 "  /quit, /exit  — end session\n"
                 "  /clear        — clear conversation\n"
                 "  /model        — show model info\n"
-                "  /runtime      — Ollama context + GPU offload for this session\n"
                 "  /history      — show conversation\n"
                 "  /help         — this message"
             )
@@ -540,7 +498,6 @@ def chat(
                 result = engine.generate(
                     generation_history,
                     model=model,
-                    **engine_kwargs,
                 )
                 content = (
                     result.get("content", "")

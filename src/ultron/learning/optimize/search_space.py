@@ -29,7 +29,7 @@ def build_search_space(config: Dict[str, Any]) -> SearchSpace:
                         "description": "Generation temperature",
                     },
                 ],
-                "fixed": {"engine": "ollama", "model": "qwen3:8b"},
+                "fixed": {"engine": "vllm", "model": "qwen3.5:9b"},
                 "constraints": {
                     "rules": ["SimpleAgent should only have max_turns = 1"],
                 },
@@ -125,7 +125,6 @@ DEFAULT_SEARCH_SPACE = SearchSpace(
             name="engine.backend",
             dim_type="categorical",
             values=[
-                "ollama",
                 "vllm",
                 "sglang",
                 "llamacpp",

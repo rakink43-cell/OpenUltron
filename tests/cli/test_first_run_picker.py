@@ -15,7 +15,7 @@ from ultron.core import config as _cfg
 @pytest.fixture()
 def config_path(tmp_path, monkeypatch: pytest.MonkeyPatch):
     path = tmp_path / "config.toml"
-    path.write_text("[engine]\ndefault = 'ollama'\n", encoding="utf-8")
+    path.write_text("[engine]\ndefault = 'llamacpp'\n", encoding="utf-8")
     monkeypatch.setattr(_cfg, "DEFAULT_CONFIG_PATH", path)
     return path
 

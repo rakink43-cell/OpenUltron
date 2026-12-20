@@ -9,9 +9,10 @@ This script is idempotent: it builds a fresh in-memory index each run.
 There is no disk persistence by design — dense vectors are cheap to
 rebuild and the docs corpus is small.
 
-Embedding model: ``nomic-embed-text`` via Ollama. Pull it with
-``ollama pull nomic-embed-text`` if you don't have it. Expected
-indexing time for the full corpus: ~30s on a warm Ollama server.
+Embedding model: any OpenAI-compatible embeddings endpoint configured via
+``ULTRON_EMBED_BASE_URL`` / ``ULTRON_EMBED_MODEL`` (see
+``ultron.tools.storage.embeddings.OpenAICompatEmbedder``), or the local
+``sentence-transformers`` default when that endpoint is unavailable.
 """
 
 from __future__ import annotations
@@ -119,7 +120,7 @@ def build_index(
             )
 
     print(
-        f"Embedding {len(all_chunks)} chunks via nomic-embed-text...",
+        f"Embedding {len(all_chunks)} chunks via {type(backend._get_embedder()).__name__}...",
         file=sys.stderr,
     )
     t0 = time.time()

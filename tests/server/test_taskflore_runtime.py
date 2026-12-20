@@ -744,15 +744,12 @@ class TestMockedCloudProviderEndToEnd:
                 raise EngineConnectionError("upstream down")
 
         app = _app(_FailingEngine())
-        with (
-            _patch(
-                "ultron.server.cloud_router.stream_cloud",
-                side_effect=AssertionError("cloud_router used"),
-            ),
-            _patch(
-                "ultron.server.cloud_router.stream_local",
-                side_effect=AssertionError("local fallback used"),
-            ),
+        import ultron.server.cloud_router as cloud_router_mod
+
+        assert not hasattr(cloud_router_mod, "stream_local")
+        with _patch(
+            "ultron.server.cloud_router.stream_cloud",
+            side_effect=AssertionError("cloud_router used"),
         ):
             response = TestClient(app).post(
                 "/v1/chat/completions", json=_payload(), headers=AUTH

@@ -227,7 +227,7 @@ def _unregister_mcp_client(app_state: Any, client: Any) -> None:
 
 class _LightweightSystem:
     """Minimal system facade for the executor — avoids rebuilding the
-    full UltronSystem (which picks a random model from Ollama)."""
+    full UltronSystem with random model discovery."""
 
     def __init__(
         self,
@@ -303,13 +303,11 @@ def _make_lightweight_system(
         key = pref or cfg.engine.default
         resolved = get_engine(cfg, key)
 
-        if resolved is not None:
-            plain_engine = resolved[1]
-        else:
-            from ultron.engine.ollama import OllamaEngine
-
-            host = cfg.engine.ollama.host if cfg else ""
-            plain_engine = OllamaEngine(host=host) if host else OllamaEngine()
+        if resolved is None:
+            raise RuntimeError(
+                f"No healthy inference engine for configured engine {key!r}"
+            )
+        plain_engine = resolved[1]
 
         # Wrap with InstrumentedEngine so agent ticks are recorded
         # in telemetry (FLOPs, energy, cost savings).
@@ -902,9 +900,9 @@ async def _stream_managed_agent(
     config = agent_record.get("config", {})
     # Resolve the model: prefer the agent's own config, then the server's
     # resolved model (app.state.model — what the engine was booted with),
-    # and only then the legacy engine._model attr. OllamaEngine takes the
-    # model per-call and exposes no _model attr, so without the app_state
-    # fallback this resolved to "" and Ollama 400'd on an empty model.
+    # and only then the legacy engine._model attr. Engines take the model
+    # per-call and expose no _model attr, so without the app_state fallback
+    # this resolved to "" and the engine rejected an empty model.
     model = (
         config.get("model")
         or getattr(app_state, "model", None)
@@ -1267,7 +1265,7 @@ async def _stream_managed_agent(
                                 "total_tokens": total_tok or (prompt_tok + comp_tok),
                             },
                             "telemetry": {
-                                "engine": "ollama",
+                                "engine": getattr(engine, "engine_id", "engine"),
                                 "model_id": model,
                                 "total_ms": round(elapsed_s * 1000),
                                 "tokens_per_sec": speed,
@@ -1727,8 +1725,8 @@ def create_agent_manager_router(
         except ValueError:
             raise HTTPException(status_code=409, detail="Agent is already running")
 
-        # Re-use the server's engine + model so we don't pick a
-        # random model from Ollama's list.
+        # Re-use the server's engine + model so we don't pick an
+        # arbitrary model from discovery.
         app_state = request.app.state
         server_engine = getattr(app_state, "engine", None)
         server_model = getattr(app_state, "model", "")

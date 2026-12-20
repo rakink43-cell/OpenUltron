@@ -72,7 +72,7 @@ def _ensure_connectors_registered() -> None:
                 and not mod_name.endswith("sync_engine")
                 and not mod_name.endswith("oauth")
                 # Registers nothing; reloading it would only swap out the
-                # OllamaEmbedder class under anyone holding (or patching) it.
+                # embedder classes under anyone holding (or patching) them.
                 and not mod_name.endswith("embeddings")
             ):
                 try:

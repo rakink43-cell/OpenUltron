@@ -79,7 +79,6 @@ fn openjarvis_rust(m: &Bound<'_, PyModule>) -> PyResult<()> {
 
     // --- Engines ---
     m.add_class::<engine::PyEngine>()?;
-    m.add_class::<engine::PyOllamaEngine>()?;
 
     // --- Agents ---
     m.add_class::<agents::PySimpleAgent>()?;

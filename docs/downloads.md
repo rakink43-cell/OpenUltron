@@ -65,7 +65,7 @@ The desktop app provides:
 - **Telemetry dashboard** — token throughput, latency, and cost comparison vs. cloud models
 - **System tray** — quick access without keeping a terminal open
 
-The backend (Ollama, Python API server, inference) runs separately on your machine.
+The backend (Python API server + your inference endpoint) runs separately on your machine.
 
 ### Build from source
 
@@ -96,7 +96,6 @@ cd OpenUltron
 The script handles everything:
 
 1. Checks for Python 3.10–3.13 and Node.js 18+
-2. Installs Ollama if not present and pulls a starter model
 3. Installs Python and frontend dependencies
 4. Starts the backend API server and frontend dev server
 5. Opens `http://localhost:5173` in your browser
@@ -114,12 +113,11 @@ If you prefer to run each step yourself:
     cd frontend && npm install && cd ..
     ```
 
-=== "Step 2: Start Ollama"
+=== "Step 2: Start an inference server"
 
     ```bash
-    # Install from https://ollama.com if not already installed
-    ollama serve &
-    ollama pull qwen3:0.6b
+    # Any OpenAI-compatible server works; for example a llama.cpp server:
+    llama-server -m /path/to/model.gguf --port 8080
     ```
 
 === "Step 3: Start backend"
@@ -190,7 +188,7 @@ ultron chat
 ```
 
 !!! info "Inference backend required"
-    The CLI requires a running inference backend (e.g., Ollama). See the
+    The CLI requires a running inference backend (llama.cpp, vLLM, or a cloud API). See the
     [Installation guide](getting-started/installation.md#setting-up-an-inference-backend)
     for setup instructions.
 
@@ -240,7 +238,7 @@ from ultron import SystemBuilder
 
 system = (
     SystemBuilder()
-    .engine("ollama")
+    .engine("llamacpp")
     .model("qwen3:8b")
     .agent("orchestrator")
     .tools(["calculator", "web_search", "file_read"])

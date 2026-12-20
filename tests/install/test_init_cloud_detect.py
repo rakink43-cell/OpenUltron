@@ -30,7 +30,7 @@ def test_init_accepts_from_bare_ultron_flag(
     # that would otherwise hang on a non-TTY runner.
     result = runner.invoke(
         init,
-        ["--from-bare-ultron", "--engine", "ollama", "--no-download", "--no-scan"],
+        ["--from-bare-ultron", "--engine", "llamacpp", "--no-download", "--no-scan"],
         catch_exceptions=False,
     )
     assert result.exit_code == 0, result.output
@@ -47,7 +47,7 @@ def test_init_proposes_cloud_when_key_in_env(
     runner = CliRunner()
     result = runner.invoke(
         init,
-        ["--from-bare-ultron", "--engine", "ollama", "--no-download", "--no-scan"],
+        ["--from-bare-ultron", "--engine", "llamacpp", "--no-download", "--no-scan"],
         catch_exceptions=False,
     )
     assert result.exit_code == 0, result.output

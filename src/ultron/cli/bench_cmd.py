@@ -405,7 +405,7 @@ def run(
 @click.option(
     "--engine",
     "-e",
-    default="ollama",
+    default="llamacpp",
     show_default=True,
     help="Engine backend.",
 )

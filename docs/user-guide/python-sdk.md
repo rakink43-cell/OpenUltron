@@ -48,7 +48,7 @@ Ultron(
 |---------------|------------------|---------|----------------------------------------------------------------|
 | `config`      | `UltronConfig`   | `None`  | Provide a pre-built configuration object                       |
 | `config_path` | `str`            | `None`  | Path to a TOML configuration file                              |
-| `engine_key`  | `str`            | `None`  | Override the engine backend (`"ollama"`, `"vllm"`, etc.)       |
+| `engine_key`  | `str`            | `None`  | Override the engine backend (`"llamacpp"`, `"vllm"`, etc.)       |
 | `model`       | `str`            | `None`  | Override the default model (e.g., `"qwen3:8b"`)               |
 
 If no `config` or `config_path` is provided, the SDK loads configuration from the default location (`~/.openjarvis/config.toml`), falling back to built-in defaults.
@@ -63,7 +63,7 @@ j = Ultron()
 j = Ultron(model="qwen3:8b")
 
 # Override the engine
-j = Ultron(engine_key="ollama")
+j = Ultron(engine_key="llamacpp")
 
 # Load from a specific config file
 j = Ultron(config_path="/path/to/config.toml")
@@ -173,7 +173,7 @@ The parameters are identical to `ask()`.
 result = j.ask_full("What is 2+2?")
 print(result["content"])       # "4"
 print(result["model"])         # "qwen3:8b"
-print(result["engine"])        # "ollama"
+print(result["engine"])        # "llamacpp"
 print(result["usage"])         # {"prompt_tokens": 10, ...}
 ```
 
@@ -317,7 +317,7 @@ Return a list of registered engine keys.
 
 ```python
 engines = j.list_engines()
-print(engines)  # ["ollama", "vllm", "llamacpp", ...]
+print(engines)  # ["llamacpp", "vllm", "llamacpp", ...]
 ```
 
 ---

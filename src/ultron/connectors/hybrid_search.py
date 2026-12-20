@@ -27,7 +27,7 @@ from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 # numpy imported lazily inside _vector_recall (see embeddings.py) so importing
 # this module never forces numpy at load time (#404, #309).
-from ultron.connectors.embeddings import OllamaEmbedder, decode_embedding
+from ultron.connectors.embeddings import OpenAICompatEmbedder, decode_embedding
 from ultron.connectors.store import KnowledgeStore
 
 logger = logging.getLogger(__name__)
@@ -304,7 +304,7 @@ class HybridSearch:
     def __init__(
         self,
         store: KnowledgeStore,
-        embedder: Optional[OllamaEmbedder] = None,
+        embedder: Optional[OpenAICompatEmbedder] = None,
         *,
         bm25_weight: float = 0.5,
         vector_weight: float = 0.5,

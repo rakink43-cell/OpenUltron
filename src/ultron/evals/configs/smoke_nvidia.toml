@@ -1,7 +1,7 @@
 # Smoke eval — NVIDIA platform
 # Target hardware: 2× NVIDIA H100/A100 SXM 80 GB
 # Purpose: verify full-stack metrics collection with minimal samples (3 per benchmark)
-# Engines: vLLM (primary), Ollama (GGUF)
+# Engines: vLLM (primary), llama.cpp (GGUF)
 # Run: uv run python -m ultron.evals run -c src/ultron/evals/configs/smoke_nvidia.toml
 
 [meta]
@@ -48,10 +48,10 @@ engine = "vllm"
 param_count_b = 120.0
 num_gpus = 2
 
-# Unsloth GGUF — served via Ollama; pull with: ollama pull hf.co/unsloth/Qwen3.5-4B-Instruct-GGUF:Q4_K_M
+# Unsloth GGUF — served via llama.cpp with the Unsloth GGUF
 [[models]]
 name = "hf.co/unsloth/Qwen3.5-4B-Instruct-GGUF:Q4_K_M"
-engine = "ollama"
+engine = "llamacpp"
 
 # ── Benchmarks ────────────────────────────────────────────────────────────────
 # 8 benchmarks × 3 samples = 24 runs per model

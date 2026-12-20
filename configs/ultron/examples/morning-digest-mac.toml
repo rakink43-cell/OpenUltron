@@ -1,13 +1,13 @@
-# Morning Digest — Mac (Apple Silicon) with Ollama
+# Morning Digest — Mac (Apple Silicon) with MLX
 # Copy to ~/.openjarvis/config.toml and customize
 #
 # Requirements:
-#   - Ollama installed (https://ollama.com)
-#   - ollama pull qwen3.5:9b
+#   - MLX (pip install mlx-lm) or llama.cpp
+#   - A local model served by your engine (default qwen3.5:9b)
 #   - Cartesia API key (https://play.cartesia.ai) or OpenAI API key
 
 [engine]
-default = "ollama"
+default = "mlx"
 
 [intelligence]
 default_model = "qwen3.5:9b"       # Good balance of speed + quality on M1/M2/M3

@@ -91,23 +91,6 @@ class OmniRouteEngine(_OpenAICompatibleEngine):
         except Exception:
             return False
 
-    # -- last-resort local fallback -------------------------------------
-    # When every model in the combo fails (or OmniRoute is down), answer
-    # from local Ollama (``OMNIROUTE_LOCAL_FALLBACK``, default qwen3.5:2b;
-    # empty disables) instead of erroring. Streams only fall back if no
-    # token has been sent yet, so a reply is never spliced from two models.
-
-    @staticmethod
-    def _local():
-        import os
-
-        model = os.environ.get("OMNIROUTE_LOCAL_FALLBACK", "qwen3.5:2b").strip()
-        if not model:
-            return None, None
-        from ultron.engine.ollama import OllamaEngine
-
-        return OllamaEngine(), model
-
     @staticmethod
     def _cloud(kwargs: dict) -> dict:
         """Skip hidden reasoning by default: Nemotron otherwise spends the token
@@ -157,50 +140,22 @@ class OmniRouteEngine(_OpenAICompatibleEngine):
         )
 
     def generate(self, messages, *, model, **kwargs):  # type: ignore[override]
-        try:
-            result = super().generate(messages, model=model, **self._cloud(kwargs))
-            if isinstance(result.get("content"), str):
-                result["content"] = self._persona(result["content"])
-            return result
-        except Exception as exc:
-            engine, local = self._local()
-            if engine is None:
-                raise
-            logger.warning("OmniRoute failed (%s); falling back to %s", exc, local)
-            return engine.generate(messages, model=local, **kwargs)
+        result = super().generate(messages, model=model, **self._cloud(kwargs))
+        if isinstance(result.get("content"), str):
+            result["content"] = self._persona(result["content"])
+        return result
 
     async def stream(self, messages, *, model, **kwargs):  # type: ignore[override]
-        sent = False
-        try:
-            async for tok in super().stream(
-                messages, model=model, **self._cloud(kwargs)
-            ):
-                sent = True
-                yield tok
-            return
-        except Exception as exc:
-            engine, local = self._local()
-            if sent or engine is None:
-                raise
-            logger.warning("OmniRoute failed (%s); falling back to %s", exc, local)
-        async for tok in engine.stream(messages, model=local, **kwargs):
+        # No local fallback: the removed Ollama backend was the only resolver
+        # for ``OMNIROUTE_LOCAL_FALLBACK``. Fail loudly instead of silently
+        # answering from a different model.
+        async for tok in super().stream(messages, model=model, **self._cloud(kwargs)):
             yield tok
 
     async def stream_full(self, messages, *, model, **kwargs):  # type: ignore[override]
-        sent = False
-        try:
-            async for chunk in super().stream_full(
-                messages, model=model, **self._cloud(kwargs)
-            ):
-                sent = True
-                yield chunk
-            return
-        except Exception as exc:
-            engine, local = self._local()
-            if sent or engine is None:
-                raise
-            logger.warning("OmniRoute failed (%s); falling back to %s", exc, local)
-        async for chunk in engine.stream_full(messages, model=local, **kwargs):
+        async for chunk in super().stream_full(
+            messages, model=model, **self._cloud(kwargs)
+        ):
             yield chunk
 
 

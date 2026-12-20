@@ -39,7 +39,7 @@ class SkillBenchmarkConfig:
 
     benchmark: str = "pinchbench"
     model: str = "qwen3.5:9b"
-    engine: str = "ollama"
+    engine: str = "llamacpp"
     agent: str = "native_react"
     tools: List[str] = field(
         default_factory=lambda: [
@@ -204,7 +204,7 @@ class SkillBenchmarkRunner:
 
         # PinchBenchScorer is an LLM-as-judge scorer; it needs a judge
         # backend.  We reuse the same engine the agent uses (typically
-        # a local Ollama model) so the headline run is fully local.
+        # a local model) so the headline run is fully local.
         try:
             judge_backend = UltronDirectBackend(
                 engine_key=self._config.engine,

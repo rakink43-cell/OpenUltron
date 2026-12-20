@@ -6,7 +6,7 @@ chosen topics and produces a concise, structured summary.
 ## Requirements
 
 - Ultron installed (`git clone https://github.com/codeWithNitish01/OpenUltron.git && cd OpenUltron && uv sync` or `uv sync --extra dev`)
-- An inference engine running (Ollama, cloud API, vLLM, etc.)
+- An inference engine running (llama.cpp, cloud API, vLLM, etc.)
 
 ## Usage
 

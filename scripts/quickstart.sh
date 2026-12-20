@@ -2,8 +2,9 @@
 set -euo pipefail
 
 # ── Ultron Quickstart ─────────────────────────────────────────────
-# One-command setup: installs deps, starts Ollama + model, launches
-# the backend API server and frontend, then opens the browser.
+# One-command setup: installs deps, launches the backend API server and
+# frontend, then opens the browser. Chat needs a configured local engine
+# (see `ultron init`) or a cloud API key in the environment.
 #
 # Usage:
 #   git clone https://github.com/codeWithNitish01/OpenUltron.git
@@ -208,60 +209,13 @@ else
   ok "npm $NPM_VERSION"
 fi
 
-# ── 4. Check / install Ollama ────────────────────────────────────────
-info "Checking Ollama..."
-if command -v ollama &>/dev/null; then
-  ok "Ollama found"
-else
-  warn "Ollama not found — installing..."
-  case "$(uname -s)" in
-    Darwin)
-      if command -v brew &>/dev/null; then
-        brew install ollama
-      else
-        echo "  Download Ollama from https://ollama.com/download"
-        echo "  Then re-run this script."
-        exit 1
-      fi
-      ;;
-    Linux)
-      curl -fsSL https://ollama.com/install.sh | sh
-      ;;
-    *)
-      echo "  Download Ollama from https://ollama.com/download"
-      echo "  Then re-run this script."
-      exit 1
-      ;;
-  esac
-  ok "Ollama installed"
-fi
-
-# ── 5. Start Ollama if not running ───────────────────────────────────
-info "Checking if Ollama is running..."
-if curl -sf http://localhost:11434/api/tags &>/dev/null; then
-  ok "Ollama is running"
-else
-  info "Starting Ollama..."
-  ollama serve &>/dev/null &
-  CLEANUP_PIDS+=($!)
-  sleep 3
-  if curl -sf http://localhost:11434/api/tags &>/dev/null; then
-    ok "Ollama started"
-  else
-    fail "Could not start Ollama. Try running 'ollama serve' manually."
-  fi
-fi
-
-# ── 6. Pull a starter model ─────────────────────────────────────────
-MODEL="${OPENJARVIS_MODEL:-qwen3:0.6b}"
-info "Ensuring model '$MODEL' is available..."
-if ollama list 2>/dev/null | grep -q "$MODEL"; then
-  ok "Model '$MODEL' already pulled"
-else
-  info "Pulling '$MODEL' (this may take a minute)..."
-  ollama pull "$MODEL"
-  ok "Model '$MODEL' ready"
-fi
+# ── 4. Local inference engine ───────────────────────────────────────
+# Ollama is no longer installed or managed by quickstart. Point Ultron at
+# any OpenAI-compatible local engine (llama.cpp, vLLM, MLX, LM Studio, ...)
+# via `ultron init`, or export a cloud API key (OPENAI_API_KEY,
+# ANTHROPIC_API_KEY, ...) when starting the server.
+MODEL="${OPENJARVIS_MODEL:-}"
+info "Skipping engine install — configure one with 'ultron init' or set a cloud API key"
 
 # ── 7. Install Python dependencies ──────────────────────────────────
 info "Installing Python dependencies..."
@@ -320,7 +274,7 @@ echo -e "${GREEN}${BOLD}  Ultron is running!${NC}"
 echo ""
 echo "  Chat UI:  http://localhost:5173"
 echo "  API:      http://localhost:8000"
-echo "  Model:    $MODEL"
+if [ -n "$MODEL" ]; then echo "  Model:    $MODEL"; fi
 echo ""
 echo "  Press Ctrl+C to stop all services."
 echo ""

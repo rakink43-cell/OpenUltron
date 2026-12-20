@@ -8,7 +8,6 @@ secure Node install, #567 frozen lockfile installs).
 
 from __future__ import annotations
 
-import re
 from pathlib import Path
 
 try:
@@ -121,7 +120,9 @@ class TestDockerFiles:
     def test_docker_compose_has_services(self):
         content = (DOCKER_DIR / "docker-compose.yml").read_text()
         assert "ultron:" in content
-        assert "ollama:" in content
+        # Ollama was removed; the stack points at an external OpenAI-compatible
+        # endpoint instead of bundling an Ollama service.
+        assert "ollama:" not in content
 
     def test_dockerfiles_build_native_rust_extension(self):
         build_dockerfiles = [
@@ -162,7 +163,7 @@ class TestDockerFiles:
 
 
 class TestImagePinning:
-    """#563 — base images and ollama pinned to fixed versions + digests."""
+    """#563 — base images and compose services pinned to fixed versions + digests."""
 
     def test_no_floating_latest_tag_in_image_directives(self):
         # `:latest` only acceptable inside comments (rationale text).
@@ -179,16 +180,6 @@ class TestImagePinning:
                 assert "@sha256:" in ln, (
                     f"{path.name}: FROM is not digest-pinned: {ln!r}"
                 )
-
-    def test_ollama_image_pinned_with_version_and_digest(self):
-        for path in _compose_files():
-            for ln in _image_lines(path.read_text()):
-                if "ollama/ollama" in ln:
-                    assert "@sha256:" in ln, f"{path.name}: ollama not digest-pinned"
-                    # A concrete version tag (digits) must accompany the digest.
-                    assert re.search(r"ollama/ollama:\d", ln), (
-                        f"{path.name}: ollama missing a version tag"
-                    )
 
 
 class TestNonRootUser:

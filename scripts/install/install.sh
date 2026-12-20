@@ -6,7 +6,7 @@
 #
 # Flags (only used in tests / power users):
 #   --no-bg-orchestrator   Skip the detached background orchestrator
-#   --minimal              Skip foreground model pull (no `qwen3.5:2b`)
+#   --minimal              Kept for compatibility (no model pull step exists)
 #   --force                Re-run all steps even if state file says done
 #   --analytics            Consent to install and runtime usage analytics
 #   --no-analytics         Decline analytics without an interactive prompt
@@ -44,7 +44,7 @@ done
 # Running the installer in Git Bash / MSYS2 / Cygwin on native Windows
 # (i.e. NOT inside WSL2) gets the user into a confusing failure state:
 # uv/git tooling installs to Windows paths the rest of Ultron can't
-# reach, and Ollama integration silently breaks. The supported Windows
+# reach, and the local inference engine's setup silently breaks. The supported Windows
 # path is WSL2. Bail early with a clear next step rather than letting
 # users discover this 3 minutes into a doomed install.
 case "$(uname -s 2>/dev/null)" in
@@ -387,8 +387,6 @@ stage_label() {
         clone_repo|copy_scripts) echo "deps" ;;
         create_venv) echo "venv" ;;
         editable_install) echo "package" ;;
-        install_ollama|start_ollama) echo "ollama" ;;
-        pull_default_model) echo "model_download" ;;
         write_config) echo "config" ;;
         install_symlinks|ensure_path|detach_bg_orchestrator) echo "verify" ;;
         *) echo "" ;;
@@ -634,70 +632,8 @@ editable_install() {
     uv pip install --python "$VENV_DIR/bin/python" -e .
 }
 
-install_ollama() {
-    if command -v ollama >/dev/null 2>&1; then
-        echo "    ollama already installed"
-        return 0
-    fi
-    curl -fsSL https://ollama.com/install.sh | sh
-}
-
-start_ollama() {
-    if pgrep -f "ollama serve" >/dev/null 2>&1; then
-        echo "    ollama serve already running"
-        wait_for_ollama || true
-        return 0
-    fi
-    if [[ "$WSL" -eq 1 ]] || ! command -v systemctl >/dev/null 2>&1; then
-        nohup ollama serve > "$STATE_DIR/ollama.log" 2>&1 &
-    else
-        systemctl --user start ollama 2>/dev/null \
-            || nohup ollama serve > "$STATE_DIR/ollama.log" 2>&1 &
-    fi
-    # `|| true` is load-bearing — wait_for_ollama returns 1 on timeout
-    # and we're under `set -euo pipefail` via the `step` wrapper. We want
-    # the warning to surface in the final banner, not abort the install.
-    wait_for_ollama || true
-}
-
-# Poll `ollama list` until the daemon responds, up to 60 seconds. Replaces
-# the old fixed `sleep 1` which raced the model pull on slower hosts.
-# Cold-start latency on low-spec ARM boards or under heavy load can run
-# past 30s; 60 is the conservative ceiling. Returns 1 on timeout — caller
-# MUST guard with `|| true` (see start_ollama).
-wait_for_ollama() {
-    local waited=0
-    while ! ollama list >/dev/null 2>&1; do
-        if (( waited >= 60 )); then
-            echo "    warning: ollama daemon not responding after 60s — check $STATE_DIR/ollama.log"
-            return 1
-        fi
-        sleep 1
-        waited=$((waited + 1))
-    done
-}
-
-# Tracks whether the foreground model pull actually succeeded. If it
-# didn't, the final completion banner needs to say so loudly rather than
-# claiming chat is ready.
-MODEL_PULL_OK=0
-
-pull_default_model() {
-    if [[ "$MINIMAL" -eq 1 ]]; then
-        echo "    --minimal set; skipping model pull"
-        MODEL_PULL_OK=1  # nothing to pull → not a failure
-        return 0
-    fi
-    if ollama pull qwen3.5:2b; then
-        MODEL_PULL_OK=1
-    else
-        echo "    warning: ollama pull failed; bg-orchestrator will retry in the background"
-    fi
-}
-
 write_config() {
     "$VENV_DIR/bin/ultron" _bootstrap --write-config \
-        --engine ollama --model qwen3.5:2b \
         --prefer-cloud-when-available
 }
 
@@ -742,24 +678,7 @@ detach_bg_orchestrator() {
         echo "    --no-bg-orchestrator set; skipping detach"
         return 0
     fi
-    local models
-    models=$("$VENV_DIR/bin/python" - <<'PYEOF' 2>/dev/null || true
-from ultron.core.config import detect_hardware, recommend_model
-hw = detect_hardware()
-tier = recommend_model(hw, "ollama")
-TIERS = ["qwen3.5:2b", "qwen3.5:4b", "qwen3.5:9b", "qwen3.5:27b"]
-out = set([tier]) if tier else set()
-if tier in TIERS:
-    idx = TIERS.index(tier)
-    if idx + 1 < len(TIERS):
-        out.add(TIERS[idx + 1])
-print(" ".join(sorted(out)))
-PYEOF
-    )
-    if [[ -z "$models" ]]; then
-        models=""
-    fi
-    nohup "$SCRIPTS_DIR/bg-orchestrator.sh" $models \
+    nohup "$SCRIPTS_DIR/bg-orchestrator.sh" \
         > "$STATE_DIR/bg-orchestrator.log" 2>&1 &
     disown
 }
@@ -778,9 +697,6 @@ step clone_repo         "Clone Ultron repo" clone_repo
 step copy_scripts       "Copy install scripts"  copy_scripts
 step create_venv        "Create venv"           create_venv
 step editable_install   "Install Ultron"    editable_install
-step install_ollama     "Install Ollama"        install_ollama
-step start_ollama       "Start Ollama daemon"   start_ollama
-step pull_default_model "Pull qwen3.5:2b"       pull_default_model
 step write_config       "Write config.toml"     write_config
 persist_analytics_choice
 step install_symlinks   "Install symlinks"      install_symlinks
@@ -797,21 +713,9 @@ echo
 echo "Done."
 echo
 
-# Tell the truth about what the user has to do next, given (a) whether
-# the foreground model pull actually succeeded and (b) whether the PATH
-# update needs a shell refresh. The four combinations:
-#
-#   PATH ok + model ok   -> "type ultron"
-#   PATH new + model ok  -> "source rc && ultron  (or open new terminal)"
-#   PATH ok + model bad  -> "model still downloading; ultron doctor"
-#   PATH new + model bad -> "source rc && ultron doctor; chat works once download finishes"
-#
-# `ultron` and `ultron doctor` need PATH equally, so the source/restart
-# guidance goes first when PATH was modified.
+# Tell the truth about what the user has to do next, given whether the PATH
+# update needs a shell refresh.
 NEXT_CMD="ultron"
-if [[ "$MODEL_PULL_OK" -ne 1 ]]; then
-    NEXT_CMD="ultron doctor"
-fi
 
 if [[ "$PATH_MODIFIED" -eq 1 ]]; then
     cat <<EOF
@@ -830,18 +734,8 @@ Run: $NEXT_CMD
 EOF
 fi
 
-if [[ "$MODEL_PULL_OK" -ne 1 ]]; then
-    cat <<EOF
-NOTE: the qwen3.5:2b model didn't finish downloading. 'ultron doctor'
-shows the retry progress; chat will work once the download completes
-in the background.
-
-EOF
-fi
-
 cat <<EOF
 Background work continues silently:
   - Rust toolchain + maturin extension build
-  - Bigger model downloads
   Run 'ultron doctor' to check status anytime.
 EOF

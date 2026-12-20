@@ -8,7 +8,7 @@ Before installing the service, ensure that:
 
 1. Ultron is installed in a virtual environment at `/opt/openjarvis/.venv` (or adjust paths accordingly).
 2. A dedicated `openjarvis` system user exists (recommended for security).
-3. An inference engine (such as Ollama) is running and accessible.
+3. An OpenAI-compatible inference server (llama.cpp, vLLM, SGLang, ...) is running and accessible — or a cloud API key is configured.
 
 Create the user and installation directory:
 
@@ -115,7 +115,7 @@ ExecStart=/opt/openjarvis/.venv/bin/ultron serve --host 127.0.0.1 --port 9000
 Pass additional flags to `ultron serve`:
 
 ```ini
-ExecStart=/opt/openjarvis/.venv/bin/ultron serve --host 0.0.0.0 --port 8000 --engine ollama --model qwen3:8b
+ExecStart=/opt/openjarvis/.venv/bin/ultron serve --host 0.0.0.0 --port 8000 --engine vllm --model qwen3:8b
 ```
 
 ### Adding Environment Variables
@@ -126,7 +126,6 @@ Add multiple `Environment` directives or use `EnvironmentFile` for complex confi
 [Service]
 Environment=HOME=/opt/openjarvis
 Environment=OPENJARVIS_ENGINE_DEFAULT=vllm
-Environment=OPENJARVIS_OLLAMA_HOST=http://localhost:11434
 ```
 
 Or load from a file:
@@ -237,21 +236,21 @@ sudo systemctl daemon-reload
 sudo systemctl restart openjarvis
 ```
 
-## Running Alongside Ollama
+## Running Alongside Your Inference Server
 
-If Ollama is also managed via systemd, you can add an ordering dependency so the Ultron service waits for Ollama to start:
+If your inference server is also managed via systemd, add an ordering dependency so the Ultron service waits for it to start:
 
 ```ini
 [Unit]
 Description=Ultron API Server
-After=network.target ollama.service
-Requires=ollama.service
+After=network.target llama-server.service
+Requires=llama-server.service
 ```
 
 | Directive  | Description                                                              |
 |------------|--------------------------------------------------------------------------|
-| `After`    | Ensures Ultron starts after Ollama.                                  |
-| `Requires` | If Ollama fails to start, Ultron will not start either.              |
+| `After`    | Ensures Ultron starts after the inference server.                        |
+| `Requires` | If the inference server fails to start, Ultron will not start either.    |
 
 !!! note
-    Use `Wants` instead of `Requires` if you want Ultron to start even when Ollama is unavailable (for example, if you plan to start Ollama manually later).
+    Use `Wants` instead of `Requires` if you want Ultron to start even when the inference server is unavailable (for example, if you point Ultron at a remote endpoint).

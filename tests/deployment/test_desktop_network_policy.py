@@ -55,7 +55,8 @@ def test_release_workflow_passes_updater_config_to_tauri() -> None:
     workflow = DESKTOP_WORKFLOW.read_text(encoding="utf-8")
 
     assert "createUpdaterArtifacts: true" in workflow
-    assert "externalBin: ['binaries/ollama']" in workflow
+    assert "externalBin" not in workflow
+    assert "ollama" not in workflow.lower()
     assert (
         "args: ${{ matrix.args }} --config src-tauri/tauri.release.conf.json"
         in workflow

@@ -20,7 +20,7 @@ seed = 42
 
 [[models]]
 name = "qwen3:8b"
-engine = "ollama"
+engine = "llamacpp"
 temperature = 0.3
 max_tokens = 4096
 

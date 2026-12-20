@@ -7,7 +7,6 @@ import logging
 
 # Import engine modules to trigger @EngineRegistry.register() decorators
 import ultron.engine.nim  # noqa: F401
-import ultron.engine.ollama  # noqa: F401
 import ultron.engine.openai_compat_engines  # noqa: F401
 from ultron.engine._base import (
     EngineConnectionError,

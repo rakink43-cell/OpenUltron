@@ -333,7 +333,7 @@ export function InputArea() {
               duration_s: ev.duration_s,
             });
           } else if (ev.type === 'error') {
-            // Backend setup/worker failure (Ollama down, planner model
+            // Backend setup/worker failure (engine down, planner model
             // missing, KnowledgeStore locked, etc.). Without surfacing the
             // message, the user sees only the generic "No response was
             // generated" fallback and has no way to self-diagnose.

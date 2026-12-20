@@ -31,7 +31,7 @@ def test_bootstrap_command_writes_config(
             "_bootstrap",
             "--write-config",
             "--engine",
-            "ollama",
+            "llamacpp",
             "--model",
             "qwen3.5:2b",
         ],
@@ -40,7 +40,7 @@ def test_bootstrap_command_writes_config(
     cfg = tmp_openjarvis_home / "config.toml"
     assert cfg.exists()
     data = tomllib.loads(cfg.read_text())
-    assert data["engine"]["default"] == "ollama"
+    assert data["engine"]["default"] == "llamacpp"
     assert data["intelligence"]["default_model"] == "qwen3.5:2b"
 
 
@@ -61,7 +61,7 @@ def test_bootstrap_command_uses_cloud_key_when_present(
             "--write-config",
             "--prefer-cloud-when-available",
             "--engine",
-            "ollama",
+            "llamacpp",
             "--model",
             "qwen3.5:2b",
         ],

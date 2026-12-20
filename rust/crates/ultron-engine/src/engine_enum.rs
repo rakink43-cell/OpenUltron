@@ -4,7 +4,6 @@
 //! concrete engine so the compiler can inline and devirtualize.
 
 use crate::llamacpp::LlamaCppEngine;
-use crate::ollama::OllamaEngine;
 use crate::openai_compat::OpenAICompatEngine;
 use crate::sglang::SGLangEngine;
 use crate::vllm::VLLMEngine;
@@ -17,7 +16,6 @@ use serde_json::Value;
 ///
 /// Static dispatch at compile-time — no vtable overhead on the hot path.
 pub enum Engine {
-    Ollama(OllamaEngine),
     /// Dedicated vLLM engine with OpenAI-compatible API.
     VLLM(VLLMEngine),
     /// Dedicated SGLang engine with OpenAI-compatible API.
@@ -41,7 +39,6 @@ pub enum Engine {
 macro_rules! delegate_engine {
     ($self:expr, $method:ident $(, $arg:expr)*) => {
         match $self {
-            Engine::Ollama(e) => e.$method($($arg),*),
             Engine::VLLM(e) => e.$method($($arg),*),
             Engine::SGLang(e) => e.$method($($arg),*),
             Engine::LlamaCppNative(e) => e.$method($($arg),*),
@@ -84,7 +81,6 @@ impl InferenceEngine for Engine {
         extra: Option<&Value>,
     ) -> Result<TokenStream, UltronError> {
         match self {
-            Engine::Ollama(e) => e.stream(messages, model, temperature, max_tokens, extra).await,
             Engine::VLLM(e) => e.stream(messages, model, temperature, max_tokens, extra).await,
             Engine::SGLang(e) => e.stream(messages, model, temperature, max_tokens, extra).await,
             Engine::LlamaCppNative(e) => e.stream(messages, model, temperature, max_tokens, extra).await,
@@ -118,10 +114,9 @@ impl InferenceEngine for Engine {
 }
 
 impl Engine {
-    /// Convenience: identify the engine variant key (e.g. "ollama", "vllm").
+    /// Convenience: identify the engine variant key (e.g. "vllm", "llamacpp").
     pub fn variant_key(&self) -> &str {
         match self {
-            Engine::Ollama(_) => "ollama",
             Engine::VLLM(_) => "vllm",
             Engine::SGLang(_) => "sglang",
             Engine::LlamaCppNative(_) => "llamacpp",
@@ -141,13 +136,6 @@ impl Engine {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn test_engine_variant_key() {
-        let e = Engine::Ollama(OllamaEngine::with_defaults());
-        assert_eq!(e.variant_key(), "ollama");
-        assert_eq!(e.engine_id(), "ollama");
-    }
 
     #[test]
     fn test_engine_vllm_variant() {

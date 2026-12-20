@@ -63,7 +63,7 @@ pub struct PySimpleAgent {
 #[pymethods]
 impl PySimpleAgent {
     #[new]
-    #[pyo3(signature = (engine_key="ollama", host="http://localhost:11434", model="qwen3:8b", system_prompt="You are a helpful assistant.", temperature=0.7))]
+    #[pyo3(signature = (engine_key="llamacpp", host="http://localhost:8080", model="qwen3:8b", system_prompt="You are a helpful assistant.", temperature=0.7))]
     fn new(
         engine_key: &str,
         host: &str,
@@ -103,7 +103,7 @@ pub struct PyOrchestratorAgent {
 #[pymethods]
 impl PyOrchestratorAgent {
     #[new]
-    #[pyo3(signature = (engine_key="ollama", host="http://localhost:11434", model="qwen3:8b", system_prompt="You are a helpful orchestrator agent.", max_turns=10, temperature=0.7))]
+    #[pyo3(signature = (engine_key="llamacpp", host="http://localhost:8080", model="qwen3:8b", system_prompt="You are a helpful orchestrator agent.", max_turns=10, temperature=0.7))]
     fn new(
         engine_key: &str,
         host: &str,
@@ -147,7 +147,7 @@ pub struct PyNativeReActAgent {
 #[pymethods]
 impl PyNativeReActAgent {
     #[new]
-    #[pyo3(signature = (engine_key="ollama", host="http://localhost:11434", model="qwen3:8b", max_turns=10, temperature=0.7))]
+    #[pyo3(signature = (engine_key="llamacpp", host="http://localhost:8080", model="qwen3:8b", max_turns=10, temperature=0.7))]
     fn new(
         engine_key: &str,
         host: &str,
@@ -191,7 +191,7 @@ pub struct PyNativeOpenHandsAgent {
 #[pymethods]
 impl PyNativeOpenHandsAgent {
     #[new]
-    #[pyo3(signature = (engine_key="ollama", host="http://localhost:11434", model="qwen3:8b", max_turns=10, temperature=0.7))]
+    #[pyo3(signature = (engine_key="llamacpp", host="http://localhost:8080", model="qwen3:8b", max_turns=10, temperature=0.7))]
     fn new(
         engine_key: &str,
         host: &str,
@@ -254,8 +254,8 @@ impl PyMonitorOperativeAgent {
     /// - `task_decomposition`: "phased" | "monolithic" | "hierarchical"
     #[new]
     #[pyo3(signature = (
-        engine_key="ollama",
-        host="http://localhost:11434",
+        engine_key="llamacpp",
+        host="http://localhost:8080",
         model="qwen3:8b",
         max_turns=10,
         temperature=0.7,

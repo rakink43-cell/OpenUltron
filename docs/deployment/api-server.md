@@ -25,7 +25,7 @@ ephemeral.
 The server reads defaults from `~/.openjarvis/config.toml` and auto-detects available engines and models. Override any option via CLI flags:
 
 ```bash
-ultron serve --host 0.0.0.0 --port 8000 --engine ollama --model qwen3:8b --agent orchestrator
+ultron serve --host 0.0.0.0 --port 8000 --engine llamacpp --model qwen3:8b --agent orchestrator
 ```
 
 ### CLI Options
@@ -34,7 +34,7 @@ ultron serve --host 0.0.0.0 --port 8000 --engine ollama --model qwen3:8b --agent
 |----------------------|------------------------------------------------------------------------------|--------------------|
 | `--host`             | Network address to bind to                                                   | From config (`0.0.0.0`) |
 | `--port`             | Port number to listen on                                                     | From config (`8000`)    |
-| `-e` / `--engine`    | Inference engine backend (`ollama`, `vllm`, `llamacpp`, `sglang`)            | Auto-detected      |
+| `-e` / `--engine`    | Inference engine backend (`llamacpp`, `vllm`, `sglang`, `mlx`, `lmstudio`)   | Auto-detected      |
 | `-m` / `--model`     | Default model for completions                                                | First available     |
 | `-a` / `--agent`     | Agent for non-streaming requests (`simple`, `orchestrator`, `react`, `openhands`) | From config (`orchestrator`) |
 
@@ -42,7 +42,7 @@ On startup, the server prints a summary:
 
 ```
 Starting Ultron API server
-  Engine: ollama
+  Engine: llamacpp
   Model:  qwen3:8b
   Agent:  orchestrator
   URL:    http://0.0.0.0:8000

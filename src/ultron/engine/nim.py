@@ -43,7 +43,7 @@ class NIMEngine(InferenceEngine):
     _api_prefix = "/v1"
     # Conservative class-level default: an unconfigured NIM talks to NVIDIA's
     # hosted endpoint. Engine fallback uses this flag to prefer the same
-    # boundary, and without it a healthy local Ollama lost
+    # boundary, and without it a healthy local engine lost
     # to a remote API whenever the preferred engine was unavailable. The
     # instance value below reflects the host actually in use, so a self-hosted
     # NIM is still recognised as local.

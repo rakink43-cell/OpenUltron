@@ -16,7 +16,7 @@
 #   ultron chat        # prompts before each shell_exec call
 
 [engine]
-default = "ollama"
+default = "llamacpp"
 
 [intelligence]
 default_model = "qwen3.5:9b"

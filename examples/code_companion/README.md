@@ -25,11 +25,10 @@ intelligence workflow.
    uv sync --extra dev
    ```
 
-2. **Start an inference engine.** The default is Ollama:
+2. **Start an inference engine.** The default is llama.cpp:
 
    ```bash
-   ollama serve
-   ollama pull qwen3:8b
+   llama-server -m model.gguf --port 8080
    ```
 
    Alternatively, set up a cloud engine by sourcing your API keys:
@@ -135,7 +134,7 @@ All three scripts follow the same core pattern:
 ```python
 from ultron import Ultron
 
-j = Ultron(model="qwen3:8b", engine_key="ollama")
+j = Ultron(model="qwen3:8b", engine_key="llamacpp")
 try:
     response = j.ask(
         "Your task description here...",

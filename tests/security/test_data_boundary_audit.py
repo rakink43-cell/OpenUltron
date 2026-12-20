@@ -146,7 +146,7 @@ def _low_noise_config():
     config.intelligence.provider = ""
     config.intelligence.preferred_engine = ""
     config.intelligence.default_model = ""
-    config.engine.default = "ollama"
+    config.engine.default = "vllm"
     config.deep_research.engine = ""
     config.deep_research.model = ""
     # Avoid scanning the developer's real ~/.openjarvis store files.
@@ -199,7 +199,7 @@ def test_memory_context_injection_is_info_without_cloud(tmp_path):
     config = _low_noise_config()
     config.agent.context_from_memory = True
     config.intelligence.provider = ""
-    config.engine.default = "ollama"
+    config.engine.default = "vllm"
 
     report = build_data_boundary_report(config, tmp_path)
 
@@ -226,7 +226,7 @@ def test_memory_plus_cloud_provider_is_fail(tmp_path):
 )
 def test_local_engine_vendor_model_names_are_not_cloud(tmp_path, model):
     config = _low_noise_config()
-    config.engine.default = "ollama"
+    config.engine.default = "vllm"
     config.intelligence.default_model = model
     config.agent.context_from_memory = True
 
@@ -1142,7 +1142,7 @@ def test_scan_chunks_is_classified():
 def test_scan_chunks_local_engine_is_warn_or_info(tmp_path):
     config = _low_noise_config()
     config.tools.enabled = "scan_chunks"
-    config.engine.default = "ollama"
+    config.engine.default = "vllm"
     config.deep_research.engine = ""
     config.deep_research.model = ""
 
@@ -1174,7 +1174,7 @@ def test_knowledge_chunks_cloud_composition_is_fail(tmp_path):
 def test_knowledge_chunks_local_composition_is_not_fail(tmp_path):
     config = _low_noise_config()
     config.tools.enabled = "scan_chunks"
-    config.engine.default = "ollama"
+    config.engine.default = "vllm"
     config.intelligence.default_model = "qwen3.5:9b"
     (tmp_path / "knowledge.db").write_text("", encoding="utf-8")
 
@@ -1362,7 +1362,7 @@ def test_full_system_access_config_snapshot(tmp_path, monkeypatch):
     _clear_cloud_api_env(monkeypatch)
     profile = """
 [engine]
-default = "ollama"
+default = "vllm"
 
 [intelligence]
 default_model = "qwen3.5:9b"

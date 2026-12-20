@@ -53,7 +53,7 @@ def preflight(tmp_path):
     )
     script = repo / "scripts" / "quickstart.sh"
     # Stop before service setup: run the real preflight and its EXIT trap.
-    script.write_text(_SCRIPT.read_text().split("# ── 4. Check / install Ollama")[0])
+    script.write_text(_SCRIPT.read_text().split("# ── 4. Local inference engine")[0])
     bindir = tmp_path / "bin"
     bindir.mkdir()
     # Preflight uses only the standard library; avoid unrelated site hooks in

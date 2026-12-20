@@ -3,7 +3,7 @@
 # Shows cost/accuracy/latency tradeoffs.
 #
 # Prerequisites: source .env (OPENAI_API_KEY, ANTHROPIC_API_KEY, GOOGLE_API_KEY)
-# Local: ollama running with qwen3:8b pulled
+# Local: llama.cpp server with qwen3:8b loaded
 
 [meta]
 name = "use-case-cloud-comparison"
@@ -26,7 +26,7 @@ telemetry = true
 
 [[models]]
 name = "qwen3:8b"
-engine = "ollama"
+engine = "llamacpp"
 
 [[models]]
 name = "gpt-5-mini"

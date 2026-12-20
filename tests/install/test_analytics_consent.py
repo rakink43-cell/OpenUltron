@@ -69,7 +69,7 @@ def test_cancelled_prompt_never_consents(monkeypatch) -> None:
 def test_init_persists_flag_or_default(
     tmp_openjarvis_home: Path, flag: str | None
 ) -> None:
-    args = ["--engine", "ollama", "--no-download", "--no-scan"]
+    args = ["--engine", "llamacpp", "--no-download", "--no-scan"]
     if flag:
         args.append(flag)
     result = CliRunner().invoke(init, args)
@@ -86,7 +86,7 @@ def test_init_persists_interactive_choice(
     stream = TerminalInput(answer)
     use_input(monkeypatch, stream)
     result = CliRunner().invoke(
-        init, ["--engine", "ollama", "--no-download", "--no-scan"]
+        init, ["--engine", "llamacpp", "--no-download", "--no-scan"]
     )
     assert result.exit_code == 0, result.output
     data = tomllib.loads((tmp_openjarvis_home / "config.toml").read_text())

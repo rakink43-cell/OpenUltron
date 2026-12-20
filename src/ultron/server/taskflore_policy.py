@@ -61,7 +61,7 @@ def resolve_taskflore_provider(model: str) -> str | None:
         return "codex"
 
     lowered = model.lower()
-    # Bare gpt-oss names are local Ollama tags despite the "gpt-" prefix.
+    # Bare gpt-oss names are local model tags despite the "gpt-" prefix.
     if lowered == "gpt-oss" or lowered.startswith(("gpt-oss:", "gpt-oss-")):
         return None
     if "claude" in lowered:

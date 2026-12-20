@@ -15,7 +15,7 @@ graph LR
     end
 
     subgraph "Implementations"
-        A["OllamaEngine"]
+        A["OpenAICompatEngine"]
         B["VLLMEngine"]
         C["SGLangEngine"]
         D["LlamaCppEngine"]
@@ -35,7 +35,7 @@ This pattern applies across all five primitives:
 
 | Primitive | ABC | Implementations |
 |--------|-----|----------------|
-| Engine | `InferenceEngine` | Ollama, vLLM, SGLang, llama.cpp, Cloud |
+| Engine | `InferenceEngine` | vLLM, SGLang, llama.cpp, MLX, Cloud |
 | Memory | `MemoryBackend` | SQLite, FAISS, ColBERT, BM25, Hybrid |
 | Agents | `BaseAgent` | Simple, Orchestrator, NativeReAct, NativeOpenHands, RLM, OpenHands, ClaudeCode, Operative, MonitorOperative |
 | Learning | `RouterPolicy` | Heuristic, TraceDriven, GRPO |
@@ -87,7 +87,7 @@ Ultron is designed to work **entirely without network access**. All core functio
 
 | Feature | Offline Behavior |
 |---------|-----------------|
-| Inference | Ollama, vLLM, SGLang, llama.cpp all run locally |
+| Inference | vLLM, SGLang, llama.cpp, MLX all run locally |
 | Memory | SQLite/FTS5 uses built-in Python `sqlite3` module |
 | Embeddings | `sentence-transformers` models run locally |
 | Telemetry | SQLite-based, fully local |
@@ -105,7 +105,7 @@ Cloud engines (OpenAI, Anthropic, Google) are available through the optional `cl
 # This works without any network connection
 from ultron import Ultron
 
-j = Ultron(engine_key="ollama")  # Local Ollama server
+j = Ultron(engine_key="llamacpp")  # Local llama.cpp server
 response = j.ask("Hello")
 ```
 
@@ -130,7 +130,7 @@ The `recommend_engine()` function maps hardware to engines:
 | No GPU | `llamacpp` (CPU-optimized) |
 | Apple Silicon | `mlx` (native MLX inference) |
 | NVIDIA datacenter (A100, H100, etc.) | `vllm` (high throughput) |
-| NVIDIA consumer | `ollama` (easy setup) |
+| NVIDIA consumer | `llamacpp` (easy setup) |
 | AMD datacenter (MI300, MI325, MI350, MI355) | `vllm` (high throughput) |
 | AMD consumer | `lemonade` (AMD GPU/NPU support) |
 
@@ -282,7 +282,7 @@ Ultron requires **no external services** for core functionality. Everything need
 | CLI | `click` + `rich` |
 | Event bus | Built-in `threading` module |
 
-The only external requirement is a running inference engine (Ollama, vLLM, etc.), which is the model server itself -- not a dependency of Ultron.
+The only external requirement is a running inference engine (vLLM, llama.cpp, etc.), which is the model server itself -- not a dependency of Ultron.
 
 Optional features that require additional packages:
 

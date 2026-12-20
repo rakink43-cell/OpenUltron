@@ -26,7 +26,7 @@ HARD RULE: Every reply MUST be ≤280 characters. Count before sending.
   - `ultron bench` — benchmark latency, throughput, energy
   - `ultron optimize` — run optimization on local traces
 - 27+ channel integrations: Slack, Discord, Telegram, WhatsApp, Teams, Matrix, IRC, Reddit, Mastodon, Twitch, LINE, Viber, Messenger, Nostr, and more
-- Engines: Ollama, vLLM, SGLang, llama.cpp, cloud APIs (OpenAI, Anthropic, Google)
+- Engines: vLLM, SGLang, llama.cpp, MLX, cloud APIs (OpenAI, Anthropic, Google)
 - Agent types: orchestrator, react, router, operative
 - Memory/RAG: SQLite, FAISS, ColBERT, BM25
 - Evals: 30+ benchmarks, measures energy, FLOPs, latency, cost alongside accuracy

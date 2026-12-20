@@ -143,7 +143,7 @@ class TestLoadEvalConfig:
 
             [[models]]
             name = "model-a"
-            engine = "ollama"
+            engine = "llamacpp"
             temperature = 0.3
 
             [[models]]
@@ -177,7 +177,7 @@ class TestLoadEvalConfig:
 
         assert len(suite.models) == 2
         assert suite.models[0].name == "model-a"
-        assert suite.models[0].engine == "ollama"
+        assert suite.models[0].engine == "llamacpp"
         assert suite.models[0].temperature == 0.3
         assert suite.models[1].name == "model-b"
         assert suite.models[1].provider == "openai"
@@ -219,7 +219,7 @@ class TestLoadEvalConfig:
             tmp_path,
             """\
             [[models]]
-            engine = "ollama"
+            engine = "llamacpp"
 
             [[benchmarks]]
             name = "supergpqa"
@@ -520,11 +520,11 @@ class TestExpandSuite:
 
     def test_engine_key_from_model(self):
         suite = EvalSuiteConfig(
-            models=[ModelConfig(name="m1", engine="ollama")],
+            models=[ModelConfig(name="m1", engine="llamacpp")],
             benchmarks=[BenchmarkConfig(name="supergpqa")],
         )
         configs = expand_suite(suite)
-        assert configs[0].engine_key == "ollama"
+        assert configs[0].engine_key == "llamacpp"
 
     def test_agent_from_benchmark(self):
         suite = EvalSuiteConfig(

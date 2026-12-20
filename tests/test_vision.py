@@ -1,17 +1,16 @@
-"""Tests for vision input support: ``Message.images`` -> Ollama payload.
+"""Tests for vision input support: ``Message.images`` -> engine payload.
 
 These cover the data-flow contract that makes vision work end to end:
 a ``Message`` can carry base64 images, the engine serializer forwards them
-to Ollama's ``/api/chat`` ``images`` field, and text-only messages are
-completely unaffected. The security guardrail must preserve images when it
-rewrites a flagged message.
+as the message ``images`` field, and text-only messages are completely
+unaffected. The security guardrail must preserve images when it rewrites a
+flagged message.
 """
 
 from __future__ import annotations
 
 from types import SimpleNamespace
 
-import ultron.engine.ollama as ollama_mod
 from ultron.core.types import Message, Role
 from ultron.engine._base import messages_to_dicts
 
@@ -38,18 +37,6 @@ def test_messages_to_dicts_forwards_images() -> None:
 def test_messages_to_dicts_empty_images_treated_as_text() -> None:
     dicts = messages_to_dicts([Message(role=Role.USER, content="hi", images=[])])
     assert "images" not in dicts[0]
-
-
-def test_default_num_ctx_default_and_override(monkeypatch) -> None:
-    monkeypatch.delenv("ULTRON_NUM_CTX", raising=False)
-    assert ollama_mod._default_num_ctx() == 16384
-
-    monkeypatch.setenv("ULTRON_NUM_CTX", "8000")
-    assert ollama_mod._default_num_ctx() == 8000
-
-    # A non-integer override must fall back to the safe default, not crash.
-    monkeypatch.setenv("ULTRON_NUM_CTX", "not-an-int")
-    assert ollama_mod._default_num_ctx() == 16384
 
 
 def test_guardrails_preserves_images_when_sanitizing() -> None:

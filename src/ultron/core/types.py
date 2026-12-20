@@ -69,8 +69,9 @@ class Message:
     tool_call_id: Optional[str] = None
     metadata: Dict[str, Any] = field(default_factory=dict)
     # Base64-encoded image data for vision-capable models (e.g. gemma3,
-    # qwen2.5-vl). Forwarded to Ollama's /api/chat "images" field; None or
-    # empty for text-only messages (the common case).
+    # qwen2.5-vl). Forwarded to OpenAI-compatible engines as the ``images``
+    # field (and multimodal content parts); None or empty for text-only
+    # messages (the common case).
     images: Optional[List[str]] = None
 
     @property
@@ -136,7 +137,7 @@ class ToolResult:
 
 # Bump when token-counting methodology changes so the leaderboard can
 # distinguish entries computed under different rules.
-#   v1 = original (Ollama prompt_eval_count, may under-count due to KV cache)
+#   v1 = original (prompt_eval_count semantics; may under-count with KV cache)
 #   v2 = full prompt token count, no KV-cache assumption, system prompt
 #        always counted
 # Lives here (not in server/savings) so the telemetry layer can read it

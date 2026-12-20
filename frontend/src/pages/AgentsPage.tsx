@@ -1399,19 +1399,19 @@ function AgentConfigGrid({ agent, onAgentUpdated }: { agent: ManagedAgent; onAge
 
   // Model availability status: 'available' | 'unavailable' | 'unknown'
   const [modelAvailable, setModelAvailable] = useState<'available' | 'unavailable' | 'unknown'>('unknown');
-  const [ollamaModels, setOllamaModels] = useState<string[]>([]);
+  const [installedModels, setInstalledModels] = useState<string[]>([]);
 
   useEffect(() => {
     let cancelled = false;
     async function checkModel() {
       try {
-        // Ask the backend which models are installed rather than hitting
-        // Ollama directly from the browser: the backend always knows where
-        // Ollama lives (incl. remote) and there's no cross-origin/CORS issue,
+        // Ask the backend which models are installed rather than probing the
+        // inference server directly from the browser: the backend always knows
+        // where the endpoint lives (incl. remote) and there's no CORS issue,
         // which is what made the check spuriously report "Not available".
         const installed = (await fetchModels()).map((m) => m.id);
         if (cancelled) return;
-        setOllamaModels(installed);
+        setInstalledModels(installed);
         if (currentModel === '(default)') {
           setModelAvailable(installed.length > 0 ? 'available' : 'unknown');
         } else {
@@ -1433,13 +1433,13 @@ function AgentConfigGrid({ agent, onAgentUpdated }: { agent: ManagedAgent; onAge
       const fetched = (await fetchModels()).map((m) => m.id);
       setModels(fetched);
       // Same backend list drives both the dropdown and the availability dots.
-      setOllamaModels(fetched);
+      setInstalledModels(fetched);
     } catch { /* ignore */ }
     setEditingModel(true);
   }
 
   function isModelInstalled(modelId: string): boolean {
-    return ollamaModels.some(
+    return installedModels.some(
       (n) => n === modelId || n.startsWith(modelId + ':') || modelId.startsWith(n.split(':')[0])
     );
   }

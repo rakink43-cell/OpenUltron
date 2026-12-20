@@ -25,10 +25,10 @@ class TestConfigSet:
         content = config_file.read_text()
         assert "vllm" in content
 
-    def test_set_engine_ollama_host(self, tmp_path: Path) -> None:
-        """config set writes engine.ollama.host correctly."""
+    def test_set_engine_vllm_host(self, tmp_path: Path) -> None:
+        """config set writes engine.vllm.host correctly."""
         config_file = tmp_path / "config.toml"
-        config_file.write_text('[engine]\ndefault = "ollama"\n')
+        config_file.write_text('[engine]\ndefault = "vllm"\n')
         env = {"OPENJARVIS_CONFIG": str(config_file)}
         with (
             mock.patch.dict(os.environ, env),
@@ -36,17 +36,17 @@ class TestConfigSet:
         ):
             result = CliRunner().invoke(
                 cli,
-                ["config", "set", "engine.ollama.host", "http://192.168.1.50:11434"],
+                ["config", "set", "engine.vllm.host", "http://192.168.1.50:8000"],
             )
         assert result.exit_code == 0
         content = config_file.read_text()
-        assert "http://192.168.1.50:11434" in content
+        assert "http://192.168.1.50:8000" in content
 
     def test_set_preserves_existing_keys(self, tmp_path: Path) -> None:
         """config set preserves other keys in the file."""
         config_file = tmp_path / "config.toml"
         config_file.write_text(
-            '[engine]\ndefault = "ollama"\n\n'
+            '[engine]\ndefault = "vllm"\n\n'
             "[intelligence]\n"
             'default_model = "qwen2.5:3b"\n'
         )
@@ -64,7 +64,7 @@ class TestConfigSet:
         """config set preserves a UTF-8 config regardless of the system locale."""
         config_file = tmp_path / "config.toml"
         config_file.write_text(
-            '# Preset comment — stored as UTF-8\n[engine]\ndefault = "ollama"\n',
+            '# Preset comment — stored as UTF-8\n[engine]\ndefault = "vllm"\n',
             encoding="utf-8",
         )
         original_read_text = Path.read_text
@@ -110,7 +110,7 @@ class TestConfigSet:
 
     def test_set_section_rejected_without_changing_config(self, tmp_path: Path) -> None:
         config_file = tmp_path / "config.toml"
-        original = '[engine]\ndefault = "ollama"\n'
+        original = '[engine]\ndefault = "vllm"\n'
         config_file.write_text(original, encoding="utf-8")
 
         with mock.patch.dict(
@@ -119,7 +119,7 @@ class TestConfigSet:
         ):
             result = CliRunner().invoke(
                 cli,
-                ["config", "set", "engine.ollama", "http://box:11434"],
+                ["config", "set", "engine.vllm", "http://box:8000"],
             )
 
         assert result.exit_code != 0
@@ -138,7 +138,7 @@ class TestConfigSet:
             mock_httpx.get.return_value = mock.Mock(status_code=200)
             result = CliRunner().invoke(
                 cli,
-                ["config", "set", "engine.ollama.host", "http://myserver:11434"],
+                ["config", "set", "engine.vllm.host", "http://myserver:8000"],
             )
         assert result.exit_code == 0
         assert "Reachable" in result.output
@@ -155,13 +155,13 @@ class TestConfigSet:
             mock_httpx.get.side_effect = Exception("Connection refused")
             result = CliRunner().invoke(
                 cli,
-                ["config", "set", "engine.ollama.host", "http://myserver:11434"],
+                ["config", "set", "engine.vllm.host", "http://myserver:8000"],
             )
         assert result.exit_code == 0
         output_lower = result.output.lower()
         assert "unreachable" in output_lower or "warning" in output_lower
         content = config_file.read_text()
-        assert "http://myserver:11434" in content
+        assert "http://myserver:8000" in content
 
     def test_set_integer_value(self, tmp_path: Path) -> None:
         """config set coerces integer values."""

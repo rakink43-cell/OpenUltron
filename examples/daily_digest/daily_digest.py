@@ -37,8 +37,8 @@ def main() -> None:
     parser.add_argument(
         "--engine",
         type=str,
-        default="ollama",
-        help="Engine backend: ollama, cloud, vllm, etc. (default: ollama).",
+        default="llamacpp",
+        help="Engine backend: llamacpp, cloud, vllm, etc. (default: llamacpp).",
     )
     parser.add_argument(
         "--output",
@@ -88,7 +88,7 @@ def main() -> None:
     except Exception as exc:
         print(
             f"Error: could not initialize Ultron -- {exc}\n\n"
-            "Make sure an inference engine is running (e.g., ollama serve) "
+            "Make sure an inference engine is running (e.g. a llama.cpp server) "
             "and the openjarvis package is installed (uv sync).",
             file=sys.stderr,
         )

@@ -27,9 +27,9 @@ import click
 @click.option(
     "--engine",
     "engine_key",
-    default="ollama",
+    default="llamacpp",
     show_default=True,
-    help="Engine backend (ollama, cloud, vllm, etc.).",
+    help="Engine backend (llamacpp, cloud, vllm, etc.).",
 )
 @click.option(
     "--output",
@@ -80,9 +80,9 @@ def main(
     except Exception as exc:
         click.echo(
             f"Error: could not initialize Ultron — {exc}\n\n"
-            "Make sure your engine is running. For Ollama:\n"
-            "  ollama serve\n"
-            "  ollama pull qwen3:8b\n\n"
+            "Make sure your engine is running (e.g. llama.cpp server). For example:\n"
+            "  llama-server -m model.gguf --port 8080\n"
+            "\n"
             "For cloud engines, ensure API keys are set in your .env file.",
             err=True,
         )

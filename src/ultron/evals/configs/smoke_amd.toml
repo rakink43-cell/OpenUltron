@@ -1,7 +1,7 @@
 # Smoke eval — AMD platform
 # Target hardware: 1–2× AMD MI300X 192 GB or MI250 64 GB (ROCm)
 # Purpose: verify full-stack metrics collection with minimal samples (3 per benchmark)
-# Engines: vLLM (ROCm), Ollama (ROCm)
+# Engines: vLLM (ROCm), llama.cpp (ROCm)
 # Note: gpt-oss-120b omitted — needs 2× MI300X (384 GB total); add with num_gpus=2 if available
 # Run: uv run python -m ultron.evals run -c src/ultron/evals/configs/smoke_amd.toml
 
@@ -42,10 +42,10 @@ engine = "vllm"
 param_count_b = 20.0
 num_gpus = 1
 
-# Unsloth GGUF — served via Ollama ROCm; pull with: ollama pull hf.co/unsloth/Qwen3.5-4B-Instruct-GGUF:Q4_K_M
+# Unsloth GGUF — served via llama.cpp with the Unsloth GGUF
 [[models]]
 name = "hf.co/unsloth/Qwen3.5-4B-Instruct-GGUF:Q4_K_M"
-engine = "ollama"
+engine = "llamacpp"
 
 # ── Benchmarks ────────────────────────────────────────────────────────────────
 # 8 benchmarks × 3 samples = 24 runs per model

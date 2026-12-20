@@ -705,7 +705,7 @@ class TestResolveToolSpecs:
 class TestLightweightSystemEngineResolution:
     """Regression for #477 / #514: the managed-agent lightweight system must
     resolve the user's *configured* engine (preferred_engine, else
-    engine.default), not a hardcoded OllamaEngine. We assert the key passed to
+    engine.default), not a hardcoded engine. We assert the key passed to
     ``get_engine`` — captured before the system is built — rather than the final
     (telemetry-wrapped) engine object.
     """
@@ -715,7 +715,7 @@ class TestLightweightSystemEngineResolution:
         # context_from_memory absent on .agent -> memory backend resolves to None
         return SimpleNamespace(
             intelligence=SimpleNamespace(preferred_engine=preferred),
-            engine=SimpleNamespace(default=default, ollama=SimpleNamespace(host="")),
+            engine=SimpleNamespace(default=default),
             agent=SimpleNamespace(),
         )
 
@@ -735,7 +735,7 @@ class TestLightweightSystemEngineResolution:
 
         captured = self._capture_get_engine(monkeypatch)
         amr._make_lightweight_system(
-            engine=MagicMock(), model="m", config=self._cfg("vllm", "ollama")
+            engine=MagicMock(), model="m", config=self._cfg("vllm", "llamacpp")
         )
         assert captured["key"] == "vllm"
 
@@ -775,7 +775,7 @@ class TestLightweightSystemEngineResolution:
         system = amr._make_lightweight_system(
             engine=MagicMock(),
             model="m",
-            config=self._cfg("vllm", "ollama"),
+            config=self._cfg("vllm", "llamacpp"),
             runtime=runtime,
         )
 

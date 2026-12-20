@@ -33,7 +33,7 @@ def test_resolve_planner_config_uses_chat_defaults() -> None:
 
 def test_resolve_planner_config_prefers_active_chat_runtime() -> None:
     cfg = UltronConfig()
-    cfg.engine.default = "ollama"
+    cfg.engine.default = "vllm"
     cfg.intelligence.default_model = ""
 
     assert research_router._resolve_planner_config(
@@ -49,12 +49,12 @@ def test_resolve_planner_config_prefers_active_chat_runtime() -> None:
 
 def test_resolve_planner_config_uses_server_model_before_legacy_default() -> None:
     cfg = UltronConfig()
-    cfg.engine.default = "ollama"
+    cfg.engine.default = "vllm"
     cfg.intelligence.default_model = ""
     cfg.server.model = "serve-model"
 
     assert research_router._resolve_planner_config(cfg) == (
-        "ollama",
+        "vllm",
         "serve-model",
     )
 
@@ -96,15 +96,16 @@ def test_resolve_planner_config_allows_partial_engine_override() -> None:
     )
 
 
-def test_resolve_planner_config_keeps_legacy_fallback_when_unconfigured() -> None:
+def test_resolve_planner_config_keeps_model_fallback_when_unconfigured() -> None:
     cfg = UltronConfig()
     cfg.engine.default = ""
     cfg.intelligence.default_model = ""
 
-    assert research_router._resolve_planner_config(cfg) == (
-        "ollama",
-        DEFAULT_PLANNER_MODEL,
-    )
+    engine_key, model = research_router._resolve_planner_config(cfg)
+    # No hardcoded engine remains: the empty config stays empty and the
+    # planner model falls back to DEFAULT_PLANNER_MODEL.
+    assert engine_key == ""
+    assert model == DEFAULT_PLANNER_MODEL
 
 
 def test_build_planner_engine_uses_configured_engine(
@@ -138,7 +139,7 @@ def test_build_planner_engine_uses_active_engine_without_config_fallback(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     cfg = UltronConfig()
-    cfg.engine.default = "ollama"
+    cfg.engine.default = "vllm"
     cfg.intelligence.default_model = ""
     active_engine = _DummyEngine()
 
@@ -264,7 +265,7 @@ def test_build_planner_engine_rejects_fallback_engine(
         engine_key: str | None = None,
         model: str | None = None,
     ) -> tuple[str, _DummyEngine]:
-        return "ollama", _DummyEngine()
+        return "vllm", _DummyEngine()
 
     monkeypatch.setattr(research_router, "get_engine", fake_get_engine)
 

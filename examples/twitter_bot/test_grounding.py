@@ -63,7 +63,7 @@ def main():
     sys.path.pop(0)
 
     model = "gemma4:31b"
-    j = Ultron(model=model, engine_key="ollama")
+    j = Ultron(model=model, engine_key="llamacpp")
     demo_channel = _DemoChannel()
     repo_root = Path(__file__).resolve().parents[2]
 
@@ -112,7 +112,7 @@ def main():
 
     grounding_terms = [
         "llama.cpp", "llama cpp", "4b", "metal", "apple silicon",
-        "cpu-only", "cpu only", "rocm", "quantization", "ollama",
+        "cpu-only", "cpu only", "rocm", "quantization", "llamacpp",
         "vllm", "sglang", "mlx",
     ]
     r2_lower = reply_2.lower()

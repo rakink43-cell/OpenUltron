@@ -10,7 +10,7 @@ This tutorial walks through `examples/messaging_hub/smart_inbox.py` — a script
 !!! tip "Prerequisites"
     - Python 3.10 or later
     - Ultron installed: `uv sync --extra dev` from the repository root
-    - An inference engine running (Ollama with `qwen3:8b` pulled, or cloud API keys)
+    - An inference engine running (a local llama.cpp server with `qwen3:8b` loaded, or cloud API keys)
     - For live channel mode: channel-specific credentials (see [Setting Up Real Channels](#setting-up-real-channels))
 
 ## Quick Start: Demo Mode
@@ -25,7 +25,7 @@ Expected output (abbreviated):
 
 ```
 Smart Inbox — Demo Mode
-Model: qwen3:8b  |  Engine: ollama
+Model: qwen3:8b  |  Engine: llamacpp
 ============================================================
 Processing 5 messages...
 

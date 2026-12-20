@@ -48,9 +48,11 @@ async function main() {
     return 3;
   }
 
+  // Model ids without a provider prefix use OpenClaw's generic
+  // OpenAI-compatible provider; the endpoint comes from OPENCLAW_BASE_URL.
   const requestedModel = String(args.model || '').includes('/')
     ? String(args.model || '')
-    : `ollama/${args.model}`;
+    : `openai-compatible/${args.model}`;
   const runDir = mkdtempSync(join(tmpdir(), 'openjarvis-openclaw-'));
   const configPath = join(runDir, 'openclaw.json');
   writeFileSync(configPath, JSON.stringify({
@@ -69,9 +71,6 @@ async function main() {
     OPENCLAW_API_KEY: args.api_key,
     OPENCLAW_CONFIG_PATH: configPath,
   };
-  if (requestedModel.startsWith('ollama/')) {
-    childEnv.OLLAMA_API_KEY = args.api_key || 'ollama';
-  }
 
   // Use the SAME node executable that's running this script — picking up
   // 'node' from PATH can resolve to a system Node too old for OpenClaw

@@ -104,8 +104,8 @@ def imessage_start(
         from ultron.connectors.store import KnowledgeStore
         from ultron.core.config import load_config
         from ultron.core.events import EventBus
-        from ultron.engine.ollama import OllamaEngine
         from ultron.security import setup_security
+        from ultron.server.local_inference import local_engine
         from ultron.tools.knowledge_search import (
             KnowledgeSearchTool,
         )
@@ -117,7 +117,8 @@ def imessage_start(
 
         config = load_config()
         bus = EventBus(record_history=False)
-        security = setup_security(config, OllamaEngine(), bus)
+        _key, raw_engine, model = local_engine(config.intelligence.default_model)
+        security = setup_security(config, raw_engine, bus)
         engine = security.engine
         store = KnowledgeStore()
         retriever = TwoStageRetriever(store)
@@ -127,13 +128,13 @@ def imessage_start(
             ScanChunksTool(
                 store=store,
                 engine=engine,
-                model="qwen3.5:4b",
+                model=model,
             ),
             ThinkTool(),
         ]
         agent = DeepResearchAgent(
             engine=engine,
-            model="qwen3.5:4b",
+            model=model,
             tools=tools,
             bus=bus,
             capability_policy=security.capability_policy,

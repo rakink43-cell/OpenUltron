@@ -2,7 +2,7 @@
 
 Walks the user through connecting local data sources (Apple Notes, iMessage,
 Obsidian), ingesting them into a shared KnowledgeStore, and launching an
-interactive Deep Research chat session with Qwen3.5 via Ollama.
+interactive Deep Research chat session with the configured local engine.
 """
 
 from __future__ import annotations
@@ -36,7 +36,6 @@ _DEFAULT_NOTES_DB = (
 
 _DEFAULT_IMESSAGE_DB = Path.home() / "Library" / "Messages" / "chat.db"
 
-_OLLAMA_MODEL = "qwen3.5:4b"
 
 # ---------------------------------------------------------------------------
 # Detection
@@ -282,8 +281,8 @@ def _launch_chat(store: KnowledgeStore, console: Console) -> None:
     from ultron.connectors.retriever import TwoStageRetriever
     from ultron.core.config import load_config
     from ultron.core.events import EventBus
-    from ultron.engine.ollama import OllamaEngine
     from ultron.security import setup_security
+    from ultron.server.local_inference import local_engine
     from ultron.tools.knowledge_search import KnowledgeSearchTool
     from ultron.tools.knowledge_sql import KnowledgeSQLTool
     from ultron.tools.scan_chunks import ScanChunksTool
@@ -294,38 +293,46 @@ def _launch_chat(store: KnowledgeStore, console: Console) -> None:
     # Engine
     config = load_config()
     bus = EventBus(record_history=False)
-    security = setup_security(config, OllamaEngine(), bus)
+    try:
+        _key, raw_engine, model = local_engine(config.intelligence.default_model)
+    except RuntimeError:
+        console.print(
+            "[red]No local inference engine is running.[/red] Start the engine "
+            "named under [bold][engine][/bold] in your config, or run "
+            "[bold]ultron doctor[/bold]."
+        )
+        return
+    security = setup_security(config, raw_engine, bus)
     engine = security.engine
     if not engine.health():
         console.print(
-            "[red]Ollama is not running.[/red] Start it with: [bold]ollama serve[/bold]"
+            "[red]The configured local engine is not running.[/red] Start it, "
+            "or run [bold]ultron doctor[/bold]."
         )
         return
 
-    models = engine.list_models()
-    if _OLLAMA_MODEL not in models and f"{_OLLAMA_MODEL}:latest" not in models:
-        base_name = _OLLAMA_MODEL.split(":")[0]
-        matching = [m for m in models if m.startswith(base_name)]
-        if not matching:
-            console.print(
-                f"[yellow]Model {_OLLAMA_MODEL} not found.[/yellow] "
-                f"Pull it with: [bold]ollama pull {_OLLAMA_MODEL}[/bold]"
-            )
-            return
+    models = engine.list_models() or []
+    if models and model not in models:
+        console.print(
+            f"[yellow]Model {model} is not served by this engine.[/yellow] "
+            "Load it in your engine or set [bold]intelligence.default_model[/bold] "
+            "to one of: " + ", ".join(models[:5])
+        )
+        return
 
     # Tools
     retriever = TwoStageRetriever(store)
     tools = [
         KnowledgeSearchTool(retriever=retriever),
         KnowledgeSQLTool(store=store),
-        ScanChunksTool(store=store, engine=engine, model=_OLLAMA_MODEL),
+        ScanChunksTool(store=store, engine=engine, model=model),
         ThinkTool(),
     ]
 
     # Agent
     agent = DeepResearchAgent(
         engine=engine,
-        model=_OLLAMA_MODEL,
+        model=model,
         tools=tools,
         interactive=True,
         bus=bus,
@@ -335,7 +342,8 @@ def _launch_chat(store: KnowledgeStore, console: Console) -> None:
     )
 
     console.print(
-        f"[green]Ready![/green] Using [bold]{_OLLAMA_MODEL}[/bold] via Ollama.\n"
+        f"[green]Ready![/green] Using [bold]{model}[/bold] via the configured "
+        "local engine.\n"
         "Tools: knowledge_search, knowledge_sql, scan_chunks, think\n"
         "Type your research question. Type [bold]/quit[/bold] to exit.\n"
     )
@@ -427,9 +435,9 @@ def deep_research_setup(obsidian_vault: Optional[str], skip_chat: bool) -> None:
     embedder = default_embedder()
     if embedder is None:
         console.print(
-            "[yellow]No embedding model reachable — indexing lexical-only "
-            "(BM25). Run `ollama pull nomic-embed-text` and re-run to enable "
-            "hybrid search.[/yellow]"
+            "[yellow]No embedding endpoint reachable — indexing lexical-only "
+            "(BM25). Point ULTRON_EMBED_BASE_URL / ULTRON_EMBED_MODEL at an "
+            "embedding model and re-run to enable hybrid search.[/yellow]"
         )
 
     console.print("\n[bold]Ingesting...[/bold]")

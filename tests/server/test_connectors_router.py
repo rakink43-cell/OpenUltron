@@ -24,7 +24,7 @@ def _no_embedder():
     """
     with pytest.MonkeyPatch.context() as mp:
         mp.setattr(
-            "ultron.connectors.embeddings.OllamaEmbedder.is_available",
+            "ultron.connectors.embeddings.OpenAICompatEmbedder.is_available",
             lambda self: False,
         )
         yield
@@ -561,7 +561,17 @@ def test_connect_granola_invalid_key_returns_400_keeps_existing(
     from unittest.mock import patch
 
     from ultron.connectors.granola import GranolaConnector, GranolaKeyError
-    from ultron.server.connectors_router import _instances
+    from ultron.server.connectors_router import (
+        _ensure_connectors_registered,
+        _instances,
+    )
+
+    # The autouse registry-cleanup fixture empties ConnectorRegistry before
+    # each test, so the first request triggers _ensure_connectors_registered(),
+    # which importlib.reload()s the connector modules and would discard the
+    # patch below. Register first so the reload happens before the patch is
+    # installed; the request then keeps the patched validator in place.
+    _ensure_connectors_registered()
 
     creds = tmp_path / "granola.json"
     creds.write_text(json.dumps({"token": "grl_real_existing_key"}))

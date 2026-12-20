@@ -6,7 +6,7 @@ one full session, then a multi-session loop with the paper's stagnation rule
 
 It is *self-contained*: by default the teacher engine and the student runner
 are local fakes, so you can ``python examples/ultron/spec_search_quickstart.py``
-with no API keys and no Ollama / vLLM running. Every "swap this for production"
+with no API keys and no local engine running. Every "swap this for production"
 hookpoint is called out inline.
 
 Configuration is read from ``configs/ultron/examples/spec-search-quickstart.toml``

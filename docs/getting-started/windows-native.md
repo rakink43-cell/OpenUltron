@@ -13,8 +13,8 @@ adds `windows-aarch64` to the updater manifest alongside the x64 build. Use
 the ARM64 installer when it appears in a new desktop release; older releases
 only include x64 installers.
 
-This uses the same UI, backend, and Ollama integration as the other desktop
-builds. The desktop executable and bundled Ollama are ARM64. The current
+This uses the same UI and backend as the other desktop builds. The desktop
+executable is ARM64. The current
 Python dependency stack has no Windows ARM64 wheels for several packages,
 including the locked NumPy, PyArrow, and speech dependencies. The app
 therefore selects uv-managed **x64 CPython 3.12** and builds the Rust Python
@@ -41,9 +41,9 @@ inference-source choice before starting local inference or downloading a model.
 
 The desktop workflow's `test-windows-arm64` PR job runs on GitHub's
 `windows-11-arm` runner. It checks backend imports and CLI startup under x64
-emulation, builds an unsigned NSIS installer, checks that the desktop and
-Ollama executable headers identify ARM64, and uploads the
-`windows-arm64-test-installer` artifact. Passing this job verifies the build
+emulation, builds an unsigned NSIS installer, checks that the desktop executable
+headers identify ARM64, and uploads the `windows-arm64-test-installer`
+artifact. Passing this job verifies the build
 and dependency path; it does not verify interactive chat or hardware acceleration.
 
 For an interactive test, use Windows 11 ARM in UTM, Parallels, or VMware Fusion
@@ -55,7 +55,7 @@ run, then check:
 3. Local setup completes with a small model; chat streams and Stop cancels.
 4. Settings, conversation history, and relaunch work as on the x64 app.
 5. In Task Manager's Details tab, enable the Architecture column: the desktop
-   and Ollama are ARM64, while Python is x64.
+   executable is ARM64, while Python is x64.
 
 A VM is useful for compatibility testing; it does not validate GPU/NPU
 performance on physical Windows ARM hardware.

@@ -402,7 +402,7 @@ def test_last_synced_set_at_ingest(
 
 
 class _StubEmbedder:
-    """Deterministic in-test embedder that mimics the OllamaEmbedder surface."""
+    """Deterministic in-test embedder that mimics the OpenAICompatEmbedder surface."""
 
     model_version = "stub:test-embedder"
 

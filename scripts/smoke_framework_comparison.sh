@@ -7,7 +7,7 @@
 # Required env vars:
 #   HERMES_AGENT_PATH   - path to pinned hermes-agent checkout
 #   OPENCLAW_PATH       - path to pinned openclaw checkout
-#   ULTRON_MOCK_LLM_URL - OpenAI-compatible endpoint (Ollama or vLLM)
+#   ULTRON_MOCK_LLM_URL - OpenAI-compatible endpoint (e.g. vLLM or llama.cpp)
 #
 # Optional:
 #   ULTRON_ALLOW_COMMIT_DRIFT=1  - bypass commit-pin enforcement
@@ -16,7 +16,7 @@ set -euo pipefail
 
 : "${HERMES_AGENT_PATH:?must be set}"
 : "${OPENCLAW_PATH:?must be set}"
-: "${ULTRON_MOCK_LLM_URL:?must be set (e.g. http://localhost:11434/v1)}"
+: "${ULTRON_MOCK_LLM_URL:?must be set (e.g. http://localhost:8000/v1)}"
 
 # OpenClaw prerequisites: Node version + dist/ dir
 NODE_VERSION=$(node --version 2>&1 || echo "v0")

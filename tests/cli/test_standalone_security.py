@@ -43,7 +43,10 @@ def test_deep_research_setup_chat_wires_security(monkeypatch):
             return SimpleNamespace(content="done")
 
     monkeypatch.setattr("ultron.core.config.load_config", lambda: UltronConfig())
-    monkeypatch.setattr("ultron.engine.ollama.OllamaEngine", lambda: raw_engine)
+    monkeypatch.setattr(
+        "ultron.server.local_inference.local_engine",
+        lambda *a, **k: ("vllm", raw_engine, "qwen3.5:4b"),
+    )
     monkeypatch.setattr("ultron.security.setup_security", setup)
     monkeypatch.setattr("ultron.agents.deep_research.DeepResearchAgent", _Agent)
     console = MagicMock()
@@ -79,7 +82,10 @@ def test_imessage_foreground_wires_security(monkeypatch):
     monkeypatch.setattr("ultron.channels.imessage_daemon.is_running", lambda: False)
     monkeypatch.setattr("ultron.channels.imessage_daemon.run_daemon", run_daemon)
     monkeypatch.setattr("ultron.core.config.load_config", lambda: UltronConfig())
-    monkeypatch.setattr("ultron.engine.ollama.OllamaEngine", lambda: raw_engine)
+    monkeypatch.setattr(
+        "ultron.server.local_inference.local_engine",
+        lambda *a, **k: ("vllm", raw_engine, "qwen3.5:4b"),
+    )
     monkeypatch.setattr("ultron.security.setup_security", setup)
     monkeypatch.setattr("ultron.agents.deep_research.DeepResearchAgent", _Agent)
 
@@ -149,7 +155,10 @@ def test_slack_daemon_wires_security(monkeypatch, tmp_path):
     monkeypatch.setattr(slack_daemon, "_PID_FILE", str(tmp_path / "slack.pid"))
     monkeypatch.setattr(slack_daemon.signal, "signal", MagicMock())
     monkeypatch.setattr("ultron.core.config.load_config", lambda: UltronConfig())
-    monkeypatch.setattr("ultron.engine.ollama.OllamaEngine", lambda: raw_engine)
+    monkeypatch.setattr(
+        "ultron.server.local_inference.local_engine",
+        lambda *a, **k: ("vllm", raw_engine, "test-model"),
+    )
     monkeypatch.setattr("ultron.security.setup_security", setup)
     monkeypatch.setattr("ultron.agents.deep_research.DeepResearchAgent", _Agent)
     monkeypatch.setattr(

@@ -19,7 +19,7 @@ from typing import TYPE_CHECKING, Iterable, Optional
 
 from ultron.connectors._stubs import Attachment, Document
 from ultron.connectors.chunker import SemanticChunker
-from ultron.connectors.embeddings import OllamaEmbedder
+from ultron.connectors.embeddings import OpenAICompatEmbedder
 from ultron.connectors.store import KnowledgeStore
 
 
@@ -75,7 +75,7 @@ class IngestionPipeline:
         extracting text from supported MIME types (PDF, plain text, etc.).
         When ``None`` (default) attachments are silently ignored.
     embedder:
-        Optional embedding client (e.g. ``OllamaEmbedder``). When provided,
+        Optional embedding client (e.g. ``OpenAICompatEmbedder``). When provided,
         every chunk is embedded at ingest time and the resulting float32
         vector is written to the ``embedding`` BLOB column alongside
         ``embedding_model_version``. ``None`` (default) skips embedding so
@@ -88,7 +88,7 @@ class IngestionPipeline:
         *,
         max_tokens: int = 512,
         attachment_store: Optional[AttachmentStore] = None,
-        embedder: Optional[OllamaEmbedder] = None,
+        embedder: Optional[OpenAICompatEmbedder] = None,
     ) -> None:
         self._store = store
         self._chunker = SemanticChunker(max_tokens=max_tokens)

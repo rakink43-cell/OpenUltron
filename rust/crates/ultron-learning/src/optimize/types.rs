@@ -494,7 +494,7 @@ mod tests {
             ],
             fixed: {
                 let mut m = HashMap::new();
-                m.insert("engine".into(), serde_json::json!("ollama"));
+                m.insert("engine".into(), serde_json::json!("llamacpp"));
                 m
             },
             constraints: vec![

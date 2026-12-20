@@ -115,8 +115,8 @@ class TestRecommendEngine:
     def test_nvidia_datacenter_vllm(self, hardware_nvidia):
         assert recommend_engine(hardware_nvidia) == "vllm"
 
-    def test_nvidia_consumer_ollama(self, hardware_nvidia_consumer):
-        assert recommend_engine(hardware_nvidia_consumer) == "ollama"
+    def test_nvidia_consumer_llamacpp(self, hardware_nvidia_consumer):
+        assert recommend_engine(hardware_nvidia_consumer) == "llamacpp"
 
     def test_amd_vllm(self, hardware_amd):
         assert recommend_engine(hardware_amd) == "vllm"

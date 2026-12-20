@@ -221,7 +221,7 @@ def _check_models(
                             f"Models: {key}",
                             "warn",
                             "No models available",
-                            details="Pull a model (e.g. `ollama pull qwen3.5:2b`).",
+                            details="Load or serve a model in the engine.",
                         )
                     )
         except Exception:
@@ -533,7 +533,7 @@ def doctor(as_json: bool, probe_remote: bool) -> None:
             console.print(f"  [green]✓[/green] {model_id}: ready")
         elif state == "failed":
             console.print(f"  [red]✗[/red] {model_id}: failed")
-            console.print(f"    retry: {scripts_dir}/pull-model.sh {model_id}")
+            console.print("    retry: restart the engine that serves this model")
             bg_failed = True
         else:
             console.print(f"  [yellow]…[/yellow] {model_id}: downloading")

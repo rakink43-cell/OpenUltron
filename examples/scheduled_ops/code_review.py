@@ -40,7 +40,7 @@ import click
     "--engine",
     "engine_key",
     default=None,
-    help="Engine backend to use (e.g. ollama, vllm).",
+    help="Engine backend to use (e.g. llamacpp, vllm).",
 )
 def main(repo_path: str, days: int, model: str | None, engine_key: str | None) -> None:
     """Review recent commits and produce a summary report."""
@@ -74,7 +74,7 @@ def main(repo_path: str, days: int, model: str | None, engine_key: str | None) -
     except Exception as exc:
         click.echo(
             f"Error: Could not initialize Ultron: {exc}\n\n"
-            "Make sure an inference engine is running (e.g. `ollama serve`) "
+            "Make sure an inference engine is running (e.g. a llama.cpp server) "
             "and the openjarvis package is installed (`uv sync`).",
             err=True,
         )

@@ -487,7 +487,7 @@ def _resolve_question_prompt(backend, author: str, tweet_id: str, text: str):
 def _build_dense_backend_or_none():
     """Try to build the DenseMemory index from README + docs/.
 
-    Returns None on any failure (Ollama down, embedding model missing,
+    Returns None on any failure (embedding endpoint down, embedding model missing,
     docs missing). Demo mode falls back to the deferral prompt in that
     case, which keeps the demo runnable without a full setup.
     """
@@ -533,9 +533,9 @@ def _run_demo(model: str, engine_key: str) -> None:
     except Exception as exc:
         click.echo(
             f"Error: could not initialize Ultron — {exc}\n\n"
-            "Make sure your engine is running. For Ollama:\n"
-            "  ollama serve\n"
-            "  ollama pull qwen3:32b\n\n"
+            "Make sure your engine is running (e.g. llama.cpp server). For example:\n"
+            "  llama-server -m model.gguf --port 8080\n"
+            "\n"
             "For cloud engines, ensure API keys are set in your .env file.",
             err=True,
         )
@@ -989,9 +989,9 @@ def _run_live(
 @click.option(
     "--engine",
     "engine_key",
-    default="ollama",
+    default="llamacpp",
     show_default=True,
-    help="Engine backend (ollama, cloud, vllm, etc.).",
+    help="Engine backend (llamacpp, cloud, vllm, etc.).",
 )
 @click.option(
     "--demo",

@@ -94,6 +94,13 @@ def _installer_version() -> str:
     return ultron.__version__
 
 
+def _default_host_for(engine: str) -> str:
+    """Default OpenAI-compatible host for an engine slug (llama.cpp fallback)."""
+    from ultron.core.config import _DEFAULT_ENGINE_HOSTS
+
+    return _DEFAULT_ENGINE_HOSTS.get(engine, "http://localhost:8080")
+
+
 def _render_provenance_lines() -> str:
     return (
         f"installed_at = {_toml_quote(_now_iso())}\n"
@@ -146,7 +153,7 @@ def write_initial_config(
         f"\n"
         f"[engine.{engine}]\n"
         f"# host = "
-        f'"http://localhost:11434"  '
+        f'"{_default_host_for(engine)}"  '
         f"# set to remote URL if engine runs elsewhere\n"
         f"\n"
         f"[intelligence]\n"
@@ -204,7 +211,7 @@ _CLOUD_PROVIDER_DEFAULT_MODELS: dict[str, str] = {
 @click.option(
     "--engine",
     default="",
-    help="Inference engine slug (e.g. ollama). Empty = auto-recommend.",
+    help="Inference engine slug (e.g. vllm, llamacpp). Empty = auto-recommend.",
 )
 @click.option(
     "--model",

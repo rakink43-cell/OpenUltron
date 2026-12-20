@@ -245,10 +245,10 @@ mod tests {
 
     #[test]
     fn test_error_display() {
-        let e = RegistryError::NotFound("ollama".into(), "EngineRegistry");
+        let e = RegistryError::NotFound("missing".into(), "EngineRegistry");
         assert_eq!(
             e.to_string(),
-            "Key 'ollama' not found in EngineRegistry"
+            "Key 'missing' not found in EngineRegistry"
         );
     }
 

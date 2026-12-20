@@ -138,12 +138,12 @@ completion, capability denials, and rate-limit denials with that identity.
 === "Warn mode (default)"
 
     ```python title="warn_mode.py"
-    from ultron.engine.ollama import OllamaEngine
+    from ultron.engine import get_engine
     from ultron.security.guardrails import GuardrailsEngine
     from ultron.security.types import RedactionMode
     from ultron.core.types import Message, Role
 
-    engine = OllamaEngine()
+    _, engine = get_engine("llamacpp")
     guarded = GuardrailsEngine(engine)  # (1)!
 
     messages = [Message(role=Role.USER, content="My API key is sk-abc123xyz")]
@@ -157,12 +157,12 @@ completion, capability denials, and rate-limit denials with that identity.
 === "Redact mode"
 
     ```python title="redact_mode.py"
-    from ultron.engine.ollama import OllamaEngine
+    from ultron.engine import get_engine
     from ultron.security.guardrails import GuardrailsEngine
     from ultron.security.types import RedactionMode
     from ultron.core.types import Message, Role
 
-    engine = OllamaEngine()
+    _, engine = get_engine("llamacpp")
     guarded = GuardrailsEngine(engine, mode=RedactionMode.REDACT)  # (1)!
 
     messages = [Message(role=Role.USER, content="My key is sk-abc123xyz, help me debug")]
@@ -175,12 +175,12 @@ completion, capability denials, and rate-limit denials with that identity.
 === "Block mode"
 
     ```python title="block_mode.py"
-    from ultron.engine.ollama import OllamaEngine
+    from ultron.engine import get_engine
     from ultron.security.guardrails import GuardrailsEngine, SecurityBlockError
     from ultron.security.types import RedactionMode
     from ultron.core.types import Message, Role
 
-    engine = OllamaEngine()
+    _, engine = get_engine("llamacpp")
     guarded = GuardrailsEngine(engine, mode=RedactionMode.BLOCK)
 
     try:
@@ -381,14 +381,14 @@ from ultron.core.events import EventBus
 from ultron.security.audit import AuditLogger
 from ultron.security.guardrails import GuardrailsEngine
 from ultron.security.types import RedactionMode
-from ultron.engine.ollama import OllamaEngine
+from ultron.engine import get_engine
 
 bus = EventBus()
 
 # AuditLogger subscribes to SECURITY_SCAN, SECURITY_ALERT, SECURITY_BLOCK
 audit = AuditLogger(db_path="~/.openjarvis/audit.db", bus=bus)
 
-engine = OllamaEngine()
+_, engine = get_engine("llamacpp")
 guarded = GuardrailsEngine(
     engine,
     mode=RedactionMode.WARN,

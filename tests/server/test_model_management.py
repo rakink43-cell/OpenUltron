@@ -1,4 +1,4 @@
-"""Tests for model pull / delete API endpoints and streaming resilience."""
+"""Tests for model pull/delete endpoints (unsupported) and streaming resilience."""
 
 from __future__ import annotations
 
@@ -37,109 +37,40 @@ def _make_engine(engine_id="mock", models=None):
     return engine
 
 
-def _make_ollama_engine(models=None):
-    """Create a mock engine that looks like OllamaEngine."""
-    engine = _make_engine(engine_id="ollama", models=models)
-    engine._host = "http://localhost:11434"
-    return engine
-
-
 def _app(engine, engine_name="mock"):
     return create_app(engine, "test-model", engine_name=engine_name)
 
 
 # ---------------------------------------------------------------------------
-# Model pull endpoint
+# Model pull / delete endpoints
+#
+# OpenUltron no longer bundles a local model registry (the Ollama backend was
+# removed), so both endpoints answer 501 for every engine.
 # ---------------------------------------------------------------------------
 
 
 class TestModelPull:
-    def test_pull_requires_model_field(self):
-        engine = _make_ollama_engine()
-        client = TestClient(_app(engine, engine_name="ollama"))
-        resp = client.post("/v1/models/pull", json={})
-        assert resp.status_code == 400
-        assert "model" in resp.json()["detail"].lower()
-
-    def test_pull_rejects_non_ollama_engine(self):
+    def test_pull_is_unsupported(self):
         engine = _make_engine(engine_id="vllm")
         client = TestClient(_app(engine, engine_name="vllm"))
         resp = client.post("/v1/models/pull", json={"model": "foo"})
         assert resp.status_code == 501
+        assert "not supported" in resp.json()["detail"].lower()
 
-    def test_pull_success(self):
-        engine = _make_ollama_engine()
-        client = TestClient(_app(engine, engine_name="ollama"))
-
-        mock_resp = MagicMock()
-        mock_resp.status_code = 200
-        mock_resp.raise_for_status = MagicMock()
-
-        with patch("httpx.AsyncClient") as MockClient:
-            instance = MockClient.return_value.__aenter__.return_value
-            instance.post = AsyncMock(return_value=mock_resp)
-
-            resp = client.post("/v1/models/pull", json={"model": "qwen3.5:4b"})
-
-        assert resp.status_code == 200
-        data = resp.json()
-        assert data["status"] == "ok"
-        assert data["model"] == "qwen3.5:4b"
-        instance.post.assert_awaited_once_with(
-            "/api/pull",
-            json={"name": "qwen3.5:4b", "stream": False},
-        )
-
-    def test_pull_ollama_unreachable(self):
-        engine = _make_ollama_engine()
-        client = TestClient(_app(engine, engine_name="ollama"))
-
-        import httpx
-
-        with patch("httpx.AsyncClient") as MockClient:
-            instance = MockClient.return_value.__aenter__.return_value
-            instance.post = AsyncMock(side_effect=httpx.ConnectError("refused"))
-
-            resp = client.post("/v1/models/pull", json={"model": "foo"})
-
-        assert resp.status_code == 502
-
-
-# ---------------------------------------------------------------------------
-# Model delete endpoint
-# ---------------------------------------------------------------------------
+    def test_pull_is_unsupported_even_without_body(self):
+        engine = _make_engine()
+        client = TestClient(_app(engine))
+        resp = client.post("/v1/models/pull", json={})
+        assert resp.status_code == 501
 
 
 class TestModelDelete:
-    def test_delete_rejects_non_ollama(self):
+    def test_delete_is_unsupported(self):
         engine = _make_engine(engine_id="vllm")
         client = TestClient(_app(engine, engine_name="vllm"))
         resp = client.delete("/v1/models/test-model")
         assert resp.status_code == 501
-
-    def test_delete_success(self):
-        engine = _make_ollama_engine()
-        client = TestClient(_app(engine, engine_name="ollama"))
-
-        mock_resp = MagicMock()
-        mock_resp.status_code = 200
-        mock_resp.raise_for_status = MagicMock()
-
-        with patch("httpx.AsyncClient") as MockClient:
-            instance = MockClient.return_value.__aenter__.return_value
-            instance.request = AsyncMock(return_value=mock_resp)
-
-            resp = client.delete("/v1/models/qwen3:0.6b")
-
-        assert resp.status_code == 200
-        data = resp.json()
-        assert data["status"] == "deleted"
-        assert data["model"] == "qwen3:0.6b"
-        instance.request.assert_awaited_once_with(
-            "DELETE",
-            "/api/delete",
-            json={"name": "qwen3:0.6b"},
-        )
+        assert "not supported" in resp.json()["detail"].lower()
 
 
 # ---------------------------------------------------------------------------

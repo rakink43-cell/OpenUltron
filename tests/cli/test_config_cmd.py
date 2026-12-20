@@ -58,7 +58,7 @@ class TestConfigCmd:
         config_file.write_text(
             """
 [engine]
-default = "ollama"
+default = "vllm"
 
 [intelligence]
 default_model = "test-model"
@@ -76,7 +76,7 @@ max_turns = 5
         )
 
         assert result.exit_code == 0
-        assert "ollama" in result.output
+        assert "vllm" in result.output
         assert "test-model" in result.output
 
     def test_config_show_loaded_json_output(self, tmp_path: Path) -> None:
@@ -86,7 +86,7 @@ max_turns = 5
         config_file.write_text(
             """
 [engine]
-default = "ollama"
+default = "vllm"
 
 [intelligence]
 default_model = "test-model"
@@ -106,7 +106,7 @@ temperature = 0.7
         try:
             json_data = json.loads(result.output[json_start:])
             assert "engine" in json_data
-            assert json_data["engine"]["default"] == "ollama"
+            assert json_data["engine"]["default"] == "vllm"
         except json.JSONDecodeError:
             pytest.fail(f"Output is not valid JSON: {result.output}")
 
@@ -118,7 +118,7 @@ temperature = 0.7
         # Create a temporary config file
         config_file = tmp_path / "test_config.toml"
         config_file.write_text(
-            '# Preset comment — stored as UTF-8\n[engine]\ndefault = "ollama"\n',
+            '# Preset comment — stored as UTF-8\n[engine]\ndefault = "vllm"\n',
             encoding="utf-8",
         )
         original_read_text = Path.read_text
@@ -138,13 +138,13 @@ temperature = 0.7
             assert "[engine]" in result.output
         else:
             assert '"engine"' in result.output
-        assert "ollama" in result.output
+        assert "vllm" in result.output
 
     def test_config_show_json_displays_parsed_content(self, tmp_path: Path) -> None:
         """Test that config show json displays parsed TOML as JSON."""
         # Create a temporary config file
         config_file = tmp_path / "test_config.toml"
-        config_file.write_text('[engine]\ndefault = "ollama"\n')
+        config_file.write_text('[engine]\ndefault = "vllm"\n')
 
         result = CliRunner().invoke(
             cli, ["config", "show", "json", "--path", str(config_file)]
@@ -156,7 +156,7 @@ temperature = 0.7
         assert json_start >= 0, f"Could not find JSON in output: {result.output}"
         try:
             json_data = json.loads(result.output[json_start:])
-            assert json_data["engine"]["default"] == "ollama"
+            assert json_data["engine"]["default"] == "vllm"
         except json.JSONDecodeError:
             pytest.fail(f"Output is not valid JSON: {result.output}")
 
@@ -172,13 +172,13 @@ temperature = 0.7
         """Test that config show (no subcommand) defaults to loaded."""
         # Create a temporary config file
         config_file = tmp_path / "test_config.toml"
-        config_file.write_text('[engine]\ndefault = "ollama"\n')
+        config_file.write_text('[engine]\ndefault = "vllm"\n')
 
         result = CliRunner().invoke(cli, ["config", "show", "--path", str(config_file)])
 
         assert result.exit_code == 0
         # Default behavior should show loaded config
-        assert "ollama" in result.output
+        assert "vllm" in result.output
 
     def test_config_show_no_config_file(self, tmp_path: Path) -> None:
         """Test that config show handles missing config file gracefully."""

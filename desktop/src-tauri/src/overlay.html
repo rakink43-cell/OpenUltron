@@ -402,7 +402,7 @@ async function send(){
   }
   if(acc){
     const totalMs=Date.now()-t0;
-    const engine=CLOUD_PFX.some(p=>model.startsWith(p))?'cloud':'ollama';
+    const engine=CLOUD_PFX.some(p=>model.startsWith(p))?'cloud':'local';
     const telem={engine,model_id:model,total_ms:totalMs,ttft_ms:ttft||undefined,
       tokens_per_sec:usage?.completion_tokens?usage.completion_tokens/(totalMs/1000):undefined,
       complexity_score:complexity?.score,complexity_tier:complexity?.tier,

@@ -3,8 +3,8 @@ set -euo pipefail
 
 # ── Ultron: launch Claude via the cloud engine ────────────────────
 # Claude is a proprietary Anthropic model with no public weights, so it
-# cannot be served by Ollama. This script routes through Ultron's
-# ``cloud`` engine, which speaks the Anthropic API directly.
+# cannot be served by a local open-weights engine. This script routes
+# through Ultron's ``cloud`` engine, which speaks the Anthropic API directly.
 #
 # Usage:
 #   export ANTHROPIC_API_KEY=sk-ant-...

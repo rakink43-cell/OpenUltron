@@ -10,7 +10,7 @@
 #   ultron ask --agent deep_research "What meetings did I have with Alice last month?"
 
 [engine]
-default = "ollama"
+default = "llamacpp"
 
 [intelligence]
 default_model = "qwen3.5:9b"

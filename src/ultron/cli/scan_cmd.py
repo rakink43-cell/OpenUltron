@@ -19,7 +19,7 @@ from ultron.security.data_boundary_audit import (
 )
 
 # Engine ports that should only be listening on localhost.
-_ENGINE_PORTS = {11434, 8080, 8000, 30000, 1234, 52415, 18181}
+_ENGINE_PORTS = {8080, 8000, 30000, 1234, 52415, 18181, 13305, 8079}
 
 # Processes associated with cloud-sync agents.
 _CLOUD_SYNC_PROCS = ["Dropbox", "OneDrive", "Google Drive", "iCloudDrive"]

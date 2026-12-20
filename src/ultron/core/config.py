@@ -271,11 +271,11 @@ def recommend_engine(hw: HardwareInfo) -> str:
     if gpu.vendor == "apple":
         return "mlx"
     if gpu.vendor == "nvidia":
-        # Datacenter cards (A100, H100, L40, etc.) → vllm; consumer → ollama
+        # Datacenter cards (A100, H100, L40, etc.) → vllm; consumer → llamacpp
         datacenter_keywords = ("A100", "H100", "H200", "L40", "A10", "A30")
         if any(kw in gpu.name for kw in datacenter_keywords):
             return "vllm"
-        return "ollama"
+        return "llamacpp"
     if gpu.vendor == "amd":
         # Datacenter cards (MI300, MI325, MI350, MI355) → vllm; consumer → lemonade
         amd_datacenter_keywords = ("MI300", "MI325", "MI350", "MI355")
@@ -362,13 +362,6 @@ def estimated_download_gb(parameter_count_b: float) -> float:
 # ---------------------------------------------------------------------------
 # Configuration hierarchy
 # ---------------------------------------------------------------------------
-
-
-@dataclass(slots=True)
-class OllamaEngineConfig:
-    """Per-engine config for Ollama."""
-
-    host: str = ""
 
 
 @dataclass(slots=True)
@@ -477,8 +470,7 @@ class LemonadeEngineConfig:
 class EngineConfig:
     """Inference engine settings with nested per-engine configs."""
 
-    default: str = "ollama"
-    ollama: OllamaEngineConfig = field(default_factory=OllamaEngineConfig)
+    default: str = "llamacpp"
     vllm: VLLMEngineConfig = field(default_factory=VLLMEngineConfig)
     sglang: SGLangEngineConfig = field(default_factory=SGLangEngineConfig)
     llamacpp: LlamaCppEngineConfig = field(default_factory=LlamaCppEngineConfig)
@@ -493,15 +485,6 @@ class EngineConfig:
     lemonade: LemonadeEngineConfig = field(default_factory=LemonadeEngineConfig)
 
     # Backward-compat properties for old flat attribute names
-    @property
-    def ollama_host(self) -> str:
-        """Deprecated: use ``engine.ollama.host``."""
-        return self.ollama.host
-
-    @ollama_host.setter
-    def ollama_host(self, value: str) -> None:
-        self.ollama.host = value
-
     @property
     def vllm_host(self) -> str:
         """Deprecated: use ``engine.vllm.host``."""
@@ -1866,7 +1849,7 @@ def validate_config_key(dotted_key: str) -> type:
 
     Examples::
 
-        validate_config_key("engine.ollama.host")      # -> str
+        validate_config_key("engine.vllm.host")        # -> str
         validate_config_key("intelligence.temperature") # -> float
     """
     from dataclasses import fields as dc_fields
@@ -2010,6 +1993,17 @@ def _migrate_toml_data(data: Dict[str, Any], cfg: "UltronConfig") -> None:
     Handles cross-section moves that can't be solved by backward-compat
     properties alone (e.g. ``agent.temperature`` → ``intelligence.temperature``).
     """
+    # engine.default = "ollama" → "llamacpp": the Ollama backend was removed.
+    # Selections stay local-first; OpenAI-compatible engines keep working.
+    engine_section = data.get("engine")
+    if isinstance(engine_section, dict):
+        if str(engine_section.get("default", "")).strip().lower() == "ollama":
+            engine_section["default"] = "llamacpp"
+        # Drop any legacy [engine.ollama] table so it cannot linger in memory.
+        engine_section.pop("ollama", None)
+        if isinstance(engine_section.get("ollama_host"), str):
+            engine_section.pop("ollama_host", None)
+
     # agent.temperature / agent.max_tokens → intelligence.*
     if "agent" in data:
         agent_data = data["agent"]
@@ -2110,7 +2104,7 @@ def load_config(path: Optional[Path] = None) -> UltronConfig:
         _migrate_toml_data(data, cfg)
 
         # All top-level sections — recursive _apply_toml_section handles
-        # nested sub-configs (engine.ollama, learning.routing, channel.*, etc.)
+        # nested sub-configs (engine.vllm, learning.routing, channel.*, etc.)
         top_sections = (
             "engine",
             "intelligence",
@@ -2181,6 +2175,21 @@ def load_config(path: Optional[Path] = None) -> UltronConfig:
 # ---------------------------------------------------------------------------
 
 
+# Default local host per engine key, used for the commented host hint in the
+# minimal TOML template. Mirrors the per-engine ``host`` defaults above.
+_DEFAULT_ENGINE_HOSTS: dict[str, str] = {
+    "vllm": "http://localhost:8000",
+    "sglang": "http://localhost:30000",
+    "llamacpp": "http://localhost:8080",
+    "mlx": "http://localhost:8080",
+    "lmstudio": "http://localhost:1234",
+    "exo": "http://localhost:52415",
+    "nexa": "http://localhost:18181",
+    "uzu": "http://localhost:8000",
+    "lemonade": "http://localhost:13305",
+}
+
+
 def generate_minimal_toml(
     hw: HardwareInfo, engine: str | None = None, *, host: str | None = None
 ) -> str:
@@ -2194,9 +2203,10 @@ def generate_minimal_toml(
     if host:
         engine_host_section = f'\n[engine.{engine}]\nhost = "{_toml_escape(host)}"\n'
     else:
+        default_host = _DEFAULT_ENGINE_HOSTS.get(engine, "http://localhost:8080")
         engine_host_section = (
             f"\n[engine.{engine}]\n"
-            f'# host = "http://localhost:11434"  '
+            f'# host = "{default_host}"  '
             f"# set to remote URL if engine runs elsewhere\n"
         )
     return f"""\
@@ -2298,9 +2308,6 @@ def generate_default_toml(
 
 [engine]
 default = "{engine}"
-
-[engine.ollama]
-host = "http://localhost:11434"
 
 [engine.vllm]
 host = "http://localhost:8000"
@@ -2550,7 +2557,6 @@ __all__ = [
     "MattermostChannelConfig",
     "MemoryConfig",
     "MetricsConfig",
-    "OllamaEngineConfig",
     "OptimizeConfig",
     "RoutingLearningConfig",
     "SGLangEngineConfig",

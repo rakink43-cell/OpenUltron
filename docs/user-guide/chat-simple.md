@@ -1,15 +1,17 @@
 # Simple Chat
 
-A lightweight conversational AI with no tools and no agent overhead. This is the simplest possible Ultron setup: just Ollama and a local model. Ideal for general-purpose chat, Q&A, brainstorming, and getting started quickly.
+A lightweight conversational AI with no tools and no agent overhead. This is the simplest possible Ultron setup: just a local OpenAI-compatible server (llama.cpp) and a model. Ideal for general-purpose chat, Q&A, brainstorming, and getting started quickly.
 
 ## Quickstart (3 minutes)
 
-### 1. Install Ollama and pull a model
+### 1. Start a local llama.cpp server with a model
 
 ```bash
-# Install Ollama: https://ollama.com
-ollama pull qwen3.5:4b
+# Install llama.cpp: https://github.com/ggerganov/llama.cpp
+llama-server -m /path/to/qwen3.5-4b.gguf --port 8080
 ```
+
+To download a GGUF model through Ultron's catalog, run `ultron model pull qwen3.5:4b`.
 
 ### 2. Install and initialize Ultron
 
@@ -56,7 +58,7 @@ The preset writes this to `~/.openjarvis/config.toml`:
 
 ```toml
 [engine]
-default = "ollama"
+default = "llamacpp"
 
 [intelligence]
 default_model = "qwen3.5:4b"       # Fast and lightweight
@@ -86,10 +88,10 @@ To switch models, either edit `~/.openjarvis/config.toml` or override per-query:
 ultron ask -m qwen3.5:35b "Write a detailed comparison of REST and GraphQL"
 ```
 
-To pull a new model:
+To download a new model:
 
 ```bash
-ollama pull qwen3.5:35b
+ultron model pull qwen3.5:35b
 ```
 
 ## Using the Browser App
@@ -128,10 +130,10 @@ ${EDITOR:-nano} ~/.openjarvis/config.toml
 # Change default_model to your preferred model
 ```
 
-**Pull and switch in one step:**
+**Download and switch in one step:**
 
 ```bash
-ollama pull deepseek-r1:14b
+ultron model pull deepseek-r1:14b
 ultron ask -m deepseek-r1:14b "Hello"
 ```
 
@@ -154,9 +156,9 @@ starting another synthesis request.
 
 ## Troubleshooting
 
-**"No running engine found"** -- Make sure Ollama is running. Start it with `ollama serve` or open the Ollama desktop app.
+**"No running engine found"** -- Make sure your OpenAI-compatible server (e.g. `llama-server`) is running, or configure a cloud API key.
 
-**"Model not found"** -- Pull the model first with `ollama pull <model-name>`. List available models with `ollama list`.
+**"Model not found"** -- Load the model on your server or download it with `ultron model pull <model-name>`. List available models with `ultron model list`.
 
 **Slow responses** -- Use a smaller model (`qwen3.5:4b`). Check available memory; models need RAM roughly equal to their parameter count in GB (e.g., 9B model needs ~9 GB).
 

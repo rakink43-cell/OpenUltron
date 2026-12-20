@@ -141,7 +141,7 @@ class TestNetworkExposure:
     def test_no_exposed_ports(self) -> None:
         """Only localhost bindings -> ok."""
         scanner = PrivacyScanner()
-        lsof_out = "ollama 1234 user IPv4 TCP 127.0.0.1:11434 (LISTEN)\n"
+        lsof_out = "llama-server 1234 user IPv4 TCP 127.0.0.1:8080 (LISTEN)\n"
         with patch("subprocess.run", return_value=_make_proc(stdout=lsof_out)):
             result = scanner.check_network_exposure()
         assert result.status == "ok"
@@ -149,11 +149,11 @@ class TestNetworkExposure:
     def test_exposed_port(self) -> None:
         """A port bound to * -> warn with port in message."""
         scanner = PrivacyScanner()
-        lsof_out = "ollama 1234 user IPv4 TCP *:11434 (LISTEN)\n"
+        lsof_out = "llama-server 1234 user IPv4 TCP *:8080 (LISTEN)\n"
         with patch("subprocess.run", return_value=_make_proc(stdout=lsof_out)):
             result = scanner.check_network_exposure()
         assert result.status == "warn"
-        assert "11434" in result.message
+        assert "8080" in result.message
 
 
 # ---------------------------------------------------------------------------

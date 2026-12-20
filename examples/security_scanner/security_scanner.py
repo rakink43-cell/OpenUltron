@@ -36,8 +36,8 @@ def main() -> None:
     parser.add_argument(
         "--engine",
         type=str,
-        default="ollama",
-        help="Engine backend: ollama, cloud, vllm, etc. (default: ollama).",
+        default="llamacpp",
+        help="Engine backend: llamacpp, cloud, vllm, etc. (default: llamacpp).",
     )
     parser.add_argument(
         "--max-turns",
@@ -89,9 +89,9 @@ def main() -> None:
     except Exception as exc:
         print(
             f"Error: could not initialize Ultron -- {exc}\n\n"
-            "Make sure your engine is running. For Ollama:\n"
-            "  ollama serve\n"
-            "  ollama pull qwen3:8b\n\n"
+            "Make sure your engine is running (e.g. llama.cpp server). For example:\n"
+            "  llama-server -m model.gguf --port 8080\n"
+            "\n"
             "For cloud engines, ensure API keys are set in your .env file.",
             file=sys.stderr,
         )

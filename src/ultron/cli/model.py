@@ -13,7 +13,6 @@ import uuid
 from pathlib import Path
 
 import click
-import httpx
 from rich.console import Console
 from rich.panel import Panel
 from rich.table import Table
@@ -41,7 +40,8 @@ def list_models() -> None:
     if not engines:
         console.print(
             "[yellow]No inference engines detected.[/yellow]\n"
-            "Start an engine (e.g. [cyan]ollama serve[/cyan]) and try again."
+            "Start an engine (e.g. [cyan]vllm serve <model>[/cyan] or "
+            "[cyan]llama-server -m <gguf>[/cyan]) and try again."
         )
         return
 
@@ -153,47 +153,6 @@ def info(model_name: str) -> None:
     console.print(Panel("\n".join(lines), title=spec.name, border_style="blue"))
 
 
-def ollama_pull(host: str, model_name: str, console: Console) -> bool:
-    """Pull a model via Ollama API. Returns True on success."""
-    console.print(f"Pulling [cyan]{model_name}[/cyan] via Ollama...")
-    try:
-        with httpx.stream(
-            "POST",
-            f"{host}/api/pull",
-            json={"name": model_name, "stream": True},
-            timeout=600.0,
-        ) as resp:
-            resp.raise_for_status()
-            import json
-
-            for line in resp.iter_lines():
-                if not line.strip():
-                    continue
-                try:
-                    data = json.loads(line)
-                except Exception:
-                    continue
-                if "error" in data:
-                    console.print(f"Ollama error: {data['error']}", markup=False)
-                    return False
-                status = data.get("status", "")
-                if "total" in data and "completed" in data:
-                    total = data["total"]
-                    done = data["completed"]
-                    pct = int(done / total * 100) if total else 0
-                    console.print(f"  {status}: {pct}%", end="\r")
-                elif status:
-                    console.print(f"  {status}")
-        console.print(f"\n[green]Successfully pulled {model_name}[/green]")
-        return True
-    except httpx.ConnectError:
-        console.print("[red]Cannot connect to Ollama.[/red] Is it running?")
-        return False
-    except httpx.HTTPStatusError as exc:
-        console.print(f"[red]Ollama error:[/red] {exc.response.status_code}")
-        return False
-
-
 def find_model_spec(model_name: str):
     """Look up a model in the builtin catalog. Returns None if not found."""
     for spec in BUILTIN_MODELS:
@@ -230,17 +189,9 @@ def pull(model_name: str, engine: str | None) -> None:
     """Download a model."""
     console = Console()
     config = load_config()
-    engine = engine or config.engine.default or "ollama"
+    engine = engine or config.engine.default or "llamacpp"
 
-    if engine == "ollama":
-        host = (
-            config.engine.ollama_host
-            or os.environ.get("OLLAMA_HOST")
-            or "http://localhost:11434"
-        ).rstrip("/")
-        if not ollama_pull(host, model_name, console):
-            sys.exit(1)
-    elif engine in ("llamacpp", "mlx"):
+    if engine in ("llamacpp", "mlx"):
         spec = find_model_spec(model_name)
         if not spec:
             console.print(f"[red]Model not in catalog:[/red] {model_name}")
@@ -530,34 +481,6 @@ def _publish_output(staged: Path, output: Path) -> None:
             _remove_path(backup)
 
 
-def _import_ollama(
-    gguf_path: str,
-    staging_output: Path,
-    model_name: str,
-    console: Console,
-) -> bool:
-    """Import a staged GGUF into Ollama using a relocatable Modelfile."""
-    artifact = Path(gguf_path)
-    relative_artifact = artifact.relative_to(staging_output)
-    modelfile = staging_output / "Modelfile"
-    modelfile.write_text(f"FROM ./{relative_artifact.as_posix()}\n", encoding="utf-8")
-    try:
-        subprocess.run(
-            ["ollama", "create", model_name, "-f", str(modelfile)],
-            check=True,
-        )
-    except FileNotFoundError:
-        console.print(
-            "[red]ollama not found.[/red] Install Ollama and ensure the "
-            "[cyan]ollama[/cyan] command is on PATH."
-        )
-        return False
-    except subprocess.CalledProcessError:
-        console.print("[red]Ollama model import failed.[/red]")
-        return False
-    return True
-
-
 @model.command()
 @click.argument("hf_repo")
 @click.option("--engine", default=None, help="Engine to convert for.")
@@ -607,7 +530,7 @@ def convert(
             f"--backend {engine}"
         )
         return
-    if engine not in ("mlx", "llamacpp", "ollama"):
+    if engine not in ("mlx", "llamacpp"):
         console.print(f"[red]Unsupported conversion engine:[/red] {engine}")
         raise SystemExit(1)
     if engine == "mlx" and quantize:
@@ -664,7 +587,6 @@ def convert(
     )
     staged_output = temp_root / "artifact"
     artifact_relative: Path | None = None
-    ollama_name: str | None = None
     try:
         if engine == "mlx":
             if not _convert_mlx(hf_repo, str(staged_output), mlx_4bit, console):
@@ -680,17 +602,6 @@ def convert(
             if gguf_path is None:
                 raise SystemExit(1)
             artifact_relative = Path(gguf_path).relative_to(staged_output)
-            if engine == "ollama":
-                ollama_name = _slug_from_repo(
-                    hf_repo.rsplit("/", 1)[-1], "", None, False
-                ).lower()
-                if not _import_ollama(
-                    gguf_path,
-                    staged_output,
-                    ollama_name,
-                    console,
-                ):
-                    raise SystemExit(1)
 
         _publish_output(staged_output, output_path)
     finally:
@@ -704,13 +615,8 @@ def convert(
     else:
         assert artifact_relative is not None
         artifact = output_path / artifact_relative
-        if engine == "ollama":
-            assert ollama_name is not None
-            hint = f"ultron chat --engine ollama --model {shlex.quote(ollama_name)}"
-            title = "GGUF conversion and Ollama import complete"
-        else:
-            hint = f"ultron host {shlex.quote(str(artifact))} --backend llamacpp"
-            title = "GGUF conversion complete"
+        hint = f"ultron host {shlex.quote(str(artifact))} --backend llamacpp"
+        title = "GGUF conversion complete"
     console.print(
         Panel(
             f"[bold]Artifact:[/bold] {artifact}\n\n[cyan]Start with:[/cyan]\n  {hint}",

@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import json
-from unittest.mock import AsyncMock, MagicMock, patch
+from unittest.mock import MagicMock, patch
 
 import pytest
 
@@ -610,32 +610,28 @@ class TestChatCompletions:
                     content += delta_content
         assert content == "Hello world"
 
-    def test_multi_engine_local_fallback_reports_actual_ollama_route(self):
-        """Finish telemetry follows the backend that produced the tokens."""
+    def test_multi_engine_local_route_reports_actual_engine(self):
+        """Finish telemetry follows the local backend that produced the tokens."""
         from ultron.engine.multi import MultiEngine
 
+        local = _make_engine(models=["qwen3:8b"])
+        local.engine_id = "vllm"
+        local.is_cloud = False
         routed_cloud = MagicMock()
         routed_cloud.is_cloud = True
-        routed_cloud.list_models.return_value = ["qwen3:8b"]
+        routed_cloud.list_models.return_value = []
         routed_cloud.health.return_value = True
-        engine = MultiEngine([("cloud", routed_cloud)])
-
-        async def local_stream(model, messages, temperature, max_tokens):
-            yield "actual-local"
+        engine = MultiEngine([("vllm", local), ("cloud", routed_cloud)])
 
         app = create_app(engine, "qwen3:8b", config=_test_config())
-        with patch(
-            "ultron.server.cloud_router.stream_local",
-            side_effect=local_stream,
-        ):
-            resp = TestClient(app).post(
-                "/v1/chat/completions",
-                json={
-                    "model": "qwen3:8b",
-                    "messages": [{"role": "user", "content": "Hello"}],
-                    "stream": True,
-                },
-            )
+        resp = TestClient(app).post(
+            "/v1/chat/completions",
+            json={
+                "model": "qwen3:8b",
+                "messages": [{"role": "user", "content": "Hello"}],
+                "stream": True,
+            },
+        )
 
         assert resp.status_code == 200
         chunks = [
@@ -651,8 +647,8 @@ class TestChatCompletions:
             for chunk in chunks
             if chunk["choices"][0].get("finish_reason") == "stop"
         )
-        assert content == "actual-local"
-        assert finish["telemetry"]["engine"] == "ollama"
+        assert content == "Hello world"
+        assert finish["telemetry"]["engine"] == "vllm"
         routed_cloud.stream.assert_not_called()
 
     def test_streaming_without_client_tools_uses_configured_agent(self):
@@ -1530,30 +1526,23 @@ class TestModelsEndpoint:
         """Do not filter GPT-OSS out of the installed-model picker (#1187)."""
         models = ["gpt-oss:20b", "qwen3:8b"]
         engine = _make_engine(models=models)
-        engine.engine_id = "ollama"
+        engine.engine_id = "vllm"
         app = create_app(engine, models[0], config=_test_config())
-
-        with patch(
-            "ultron.server.cloud_router.list_local_models",
-            new_callable=AsyncMock,
-            return_value=[],
-        ) as list_local_models:
-            resp = TestClient(app).get("/v1/models")
+        resp = TestClient(app).get("/v1/models")
 
         assert resp.status_code == 200
         assert [item["id"] for item in resp.json()["data"]] == models
-        list_local_models.assert_not_called()
 
     @pytest.mark.parametrize("multi", [False, True])
-    def test_local_gpt_oss_streams_through_ollama(self, multi):
+    def test_local_gpt_oss_streams_through_local_engine(self, multi):
         """A local GPT-OSS request must never need a cloud API key (#1187)."""
         from ultron.engine.multi import MultiEngine
 
         model = "gpt-oss:20b"
-        ollama = _make_engine(models=[model])
-        ollama.engine_id = "ollama"
-        ollama.is_cloud = False
-        engine = MultiEngine([("ollama", ollama)]) if multi else ollama
+        local = _make_engine(models=[model])
+        local.engine_id = "vllm"
+        local.is_cloud = False
+        engine = MultiEngine([("vllm", local)]) if multi else local
         app = create_app(engine, model, config=_test_config())
 
         with patch(
@@ -1572,7 +1561,7 @@ class TestModelsEndpoint:
         assert resp.status_code == 200
         stream_cloud.assert_not_called()
         assert "Hello" in resp.text
-        assert '"engine": "ollama"' in resp.text
+        assert '"engine": "vllm"' in resp.text
         assert "Error during generation" not in resp.text
 
     def test_list_models(self, client):
@@ -1610,13 +1599,8 @@ class TestModelsEndpoint:
             config=_test_config(),
         )
 
-        with patch(
-            "ultron.server.cloud_router.list_local_models",
-            new_callable=AsyncMock,
-        ) as list_local_models:
-            list_local_models.return_value = []
-            client = TestClient(app)
-            resp = client.get("/v1/models")
+        client = TestClient(app)
+        resp = client.get("/v1/models")
 
         assert resp.status_code == 200
         assert [item["id"] for item in resp.json()["data"]] == [model]
@@ -1668,13 +1652,8 @@ class TestModelsEndpoint:
             config=_test_config(),
         )
 
-        with patch(
-            "ultron.server.cloud_router.list_local_models",
-            new_callable=AsyncMock,
-        ) as list_local_models:
-            list_local_models.return_value = []
-            client = TestClient(app)
-            resp = client.get("/v1/models")
+        client = TestClient(app)
+        resp = client.get("/v1/models")
 
         assert resp.status_code == 200
         assert [item["id"] for item in resp.json()["data"]] == [model]

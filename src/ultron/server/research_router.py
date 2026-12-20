@@ -35,7 +35,7 @@ from ultron.agents.research_loop import (
     DEFAULT_PLANNER_MODEL,
     ResearchAgent,
 )
-from ultron.connectors.embeddings import OllamaEmbedder
+from ultron.connectors.embeddings import default_embedder
 from ultron.connectors.hybrid_search import HybridSearch
 from ultron.connectors.store import KnowledgeStore
 from ultron.core.config import DEFAULT_CONFIG_DIR, UltronConfig, load_config
@@ -49,7 +49,6 @@ logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/api", tags=["research"])
 
 _WEB_CLARIFY_RESPONSE = "no clarification available in web session"
-_LEGACY_PLANNER_ENGINE = "ollama"
 
 # Sentinel placed on the queue when the agent thread terminates.
 _DONE = object()
@@ -76,14 +75,12 @@ def _resolve_planner_config(
 
     1. explicit ``[deep_research]`` overrides,
     2. the active chat engine/request model,
-    3. server/config defaults,
-    4. legacy Ollama/gemma4 fallback for unconfigured installs.
+    3. server/config defaults.
     """
     engine_key = _first_nonempty(
         config.deep_research.engine,
         active_engine_key,
         config.engine.default,
-        _LEGACY_PLANNER_ENGINE,
     )
     model = _first_nonempty(
         config.deep_research.model,
@@ -108,8 +105,8 @@ def _build_planner_engine(
 
     ``get_engine`` intentionally falls back to any healthy engine for general
     chat routing. Deep Research must not do that here: if the configured chat
-    engine is LM Studio but unavailable, silently falling back to Ollama would
-    recreate the issue this endpoint is fixing.
+    engine is LM Studio but unavailable, silently falling back to another
+    engine would recreate the issue this endpoint is fixing.
     """
     engine_key, model = _resolve_planner_config(
         config,
@@ -414,12 +411,11 @@ async def _stream_research(
         # is cheap (SQLite open + HTTP keepalive) and avoids state leaks
         # between concurrent requests.
         store = KnowledgeStore()
-        embedder = OllamaEmbedder()
-        if not embedder.is_available():
+        embedder = default_embedder()
+        if embedder is None:
             logger.warning(
-                "research: Ollama embedder unavailable; BM25-only retrieval."
+                "research: embedding endpoint unavailable; BM25-only retrieval."
             )
-            embedder = None
 
         agent = ResearchAgent(
             engine=engine,

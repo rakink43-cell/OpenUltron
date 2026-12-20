@@ -28,21 +28,19 @@ from ultron.core.config import (
 class TestDefaults:
     def test_ultron_config_defaults(self) -> None:
         cfg = UltronConfig()
-        assert cfg.engine.default == "ollama"
+        assert cfg.engine.default == "llamacpp"
         assert cfg.memory.default_backend == "sqlite"
         assert cfg.telemetry.enabled is True
 
     def test_engine_config_defaults(self) -> None:
         ec = EngineConfig()
         # Nested configs
-        assert ec.ollama.host == ""
         assert ec.vllm.host == "http://localhost:8000"
         assert ec.sglang.host == "http://localhost:30000"
         assert ec.llamacpp.host == "http://localhost:8080"
         assert ec.lemonade.host == "http://localhost:13305"
         assert ec.llamacpp.binary_path == ""
         # Backward-compat properties still work
-        assert ec.ollama_host == ""
         assert ec.vllm_host == "http://localhost:8000"
         assert ec.lemonade_host == "http://localhost:13305"
 
@@ -71,7 +69,7 @@ class TestRecommendEngine:
             platform="linux",
             gpu=GpuInfo(vendor="nvidia", name="NVIDIA GeForce RTX 4090", vram_gb=24),
         )
-        assert recommend_engine(hw) == "ollama"
+        assert recommend_engine(hw) == "llamacpp"
 
     def test_amd(self) -> None:
         hw = HardwareInfo(
@@ -123,7 +121,7 @@ class TestTomlLoading:
         """Backward compatibility: a config lacking [system_prompt] keeps
         the empty-prefix default (no behavior change for existing configs)."""
         toml_file = tmp_path / "config.toml"
-        toml_file.write_text('[engine]\ndefault = "ollama"\n')
+        toml_file.write_text('[engine]\ndefault = "vllm"\n')
         cfg = load_config(toml_file)
         assert cfg.system_prompt.prefix == ""
 
@@ -258,7 +256,6 @@ class TestAgentConfigNew:
 class TestNestedEngineConfig:
     def test_nested_access(self) -> None:
         ec = EngineConfig()
-        assert ec.ollama.host == ""
         assert ec.vllm.host == "http://localhost:8000"
         assert ec.sglang.host == "http://localhost:30000"
         assert ec.llamacpp.host == "http://localhost:8080"
@@ -267,9 +264,9 @@ class TestNestedEngineConfig:
 
     def test_backward_compat_setter(self) -> None:
         ec = EngineConfig()
-        ec.ollama_host = "http://custom:1234"
-        assert ec.ollama.host == "http://custom:1234"
-        assert ec.ollama_host == "http://custom:1234"
+        ec.vllm_host = "http://custom:8000"
+        assert ec.vllm.host == "http://custom:8000"
+        assert ec.vllm_host == "http://custom:8000"
 
     def test_llamacpp_path_compat(self) -> None:
         ec = EngineConfig()
@@ -280,25 +277,25 @@ class TestNestedEngineConfig:
         toml_file = tmp_path / "config.toml"
         toml_file.write_text(
             '[engine]\ndefault = "vllm"\n\n'
-            '[engine.ollama]\nhost = "http://custom:11434"\n\n'
+            '[engine.vllm]\nhost = "http://custom:8000"\n\n'
             '[engine.llamacpp]\nbinary_path = "/opt/llama"\n'
         )
         cfg = load_config(toml_file)
         assert cfg.engine.default == "vllm"
-        assert cfg.engine.ollama.host == "http://custom:11434"
+        assert cfg.engine.vllm.host == "http://custom:8000"
         assert cfg.engine.llamacpp.binary_path == "/opt/llama"
 
     def test_loads_old_flat_toml(self, tmp_path: Path) -> None:
         """Old flat engine keys still work via backward-compat properties."""
         toml_file = tmp_path / "config.toml"
         toml_file.write_text(
-            '[engine]\ndefault = "ollama"\n'
-            'ollama_host = "http://old:11434"\n'
+            '[engine]\ndefault = "vllm"\n'
             'vllm_host = "http://old:8000"\n'
+            'llamacpp_host = "http://old:8080"\n'
         )
         cfg = load_config(toml_file)
-        assert cfg.engine.ollama.host == "http://old:11434"
         assert cfg.engine.vllm.host == "http://old:8000"
+        assert cfg.engine.llamacpp.host == "http://old:8080"
 
     def test_loads_old_flat_lemonade_host(self, tmp_path: Path) -> None:
         toml_file = tmp_path / "config.toml"
@@ -402,7 +399,7 @@ class TestGenerateDefaultTomlNew:
     def test_nested_engine_sections(self) -> None:
         hw = HardwareInfo()
         toml_str = generate_default_toml(hw)
-        assert "[engine.ollama]" in toml_str
+        assert "[engine.llamacpp]" in toml_str
         assert "[engine.vllm]" in toml_str
         assert "[engine.sglang]" in toml_str
 

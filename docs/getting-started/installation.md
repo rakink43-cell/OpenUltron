@@ -30,10 +30,12 @@ cd OpenUltron
 The script handles everything:
 
 1. Checks for Python 3.11–3.13 and compatible Node/npm versions
-2. Installs Ollama if not present and pulls a starter model
-3. Installs Python and frontend dependencies
-4. Starts the backend API server and frontend dev server
-5. Opens `http://localhost:5173` in your browser
+2. Installs Python and frontend dependencies
+3. Starts the backend API server and frontend dev server
+4. Opens `http://localhost:5173` in your browser
+
+Inference runs on an OpenAI-compatible endpoint you configure (llama.cpp, vLLM,
+LM Studio, MLX, ...) or on a cloud API key.
 
 ### Manual setup
 
@@ -53,12 +55,11 @@ If you prefer to run each step yourself:
         Requires [Rust](https://rustup.rs/) (`curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh`).
         Use a supported Python 3.11–3.13 interpreter for the native extension.
 
-=== "Step 2: Start Ollama"
+=== "Step 2: Start an inference server"
 
     ```bash
-    # Install from https://ollama.com if not already installed
-    ollama serve &
-    ollama pull qwen3:0.6b
+    # Any OpenAI-compatible server works; for example a llama.cpp server:
+    llama-server -m /path/to/model.gguf --port 8080
     ```
 
 === "Step 3: Start backend"
@@ -169,7 +170,7 @@ ultron chat
 ```
 
 !!! info "Inference backend required"
-    The CLI requires a running inference backend (e.g., Ollama). See
+    The CLI requires a running inference backend (llama.cpp, vLLM, or a cloud API). See
     [Setting up an inference backend](#setting-up-an-inference-backend) below.
 
 ---
@@ -221,7 +222,7 @@ from ultron import SystemBuilder
 
 system = (
     SystemBuilder()
-    .engine("ollama")
+    .engine("llamacpp")
     .model("qwen3:8b")
     .agent("orchestrator")
     .tools(["calculator", "web_search", "file_read"])
@@ -252,7 +253,7 @@ ultron init          # detect hardware, write a matching config
 
 ### Recommended configurations
 
-These are the Qwen3.5 recommendations for `llamacpp`, `mlx`, `ollama`, `vllm`, and
+These are the Qwen3.5 recommendations for `llamacpp`, `mlx`, `vllm`, and
 `sglang`. `ultron init` can offer an already-running engine first, and your engine
 choice can change the model. The bands use whole-number GB values and assume one
 GPU; the formulas below determine the exact result.
@@ -300,7 +301,7 @@ The detected GPU vendor and reported name select the engine:
 | None or unrecognized GPU vendor | `llamacpp` |
 | Apple GPU | `mlx` |
 | NVIDIA name containing A100, H100, H200, L40, A10, or A30 | `vllm` |
-| Other NVIDIA | `ollama` |
+| Other NVIDIA | `llamacpp` |
 | AMD name containing MI300, MI325, MI350, or MI355 | `vllm` |
 | Other AMD (including Radeon) | `lemonade` |
 
@@ -347,7 +348,7 @@ environment and whichever inference engine you install.
 | uv | latest | `curl -LsSf https://astral.sh/uv/install.sh \| sh` or `brew install uv` (macOS) | Python package & project manager |
 | Git | any | [git-scm.com](https://git-scm.com/) or `brew install git` (macOS) | Required |
 | Rust | stable | `curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs \| sh` | Required for the Rust extension |
-| Inference backend | any | See [below](#setting-up-an-inference-backend) | At least one of Ollama, vLLM, llama.cpp, SGLang, or a cloud API |
+| Inference backend | any | See [below](#setting-up-an-inference-backend) | At least one of vLLM, llama.cpp, SGLang, MLX, LM Studio, or a cloud API |
 | Node.js | 22.22+ supported LTS | [nodejs.org](https://nodejs.org/) or `brew install node` (macOS) | Required for the browser UI; 22+ for the WhatsApp Baileys channel bridge |
 
 !!! tip "macOS users"
@@ -365,7 +366,7 @@ Ultron uses optional extras to keep the base installation lightweight.
 | `inference-cloud` | `uv sync --extra inference-cloud` | OpenAI and Anthropic APIs |
 | `inference-google` | `uv sync --extra inference-google` | Google Gemini API |
 
-!!! note "Ollama, vLLM, and llama.cpp are HTTP-based"
+!!! note "vLLM, llama.cpp, SGLang, and LM Studio are HTTP-based"
     These engines have no additional Python dependencies — Ultron communicates over HTTP. You still need the engine software running on your machine.
 
 ### Memory Backends
@@ -398,21 +399,21 @@ uv sync --extra desktop --extra memory-faiss --extra inference-cloud
 
 Ultron requires at least one inference backend. Choose the one that matches your hardware.
 
-### Ollama (Recommended)
+### llama.cpp (Recommended for CPU / consumer GPUs)
 
-The easiest way to get started. Handles model downloading and serving automatically.
+Efficient CPU and GPU inference with GGUF quantized models. Ultron talks to the
+built-in OpenAI-compatible server; it does not download model weights for you.
 
-1. Install from [ollama.com](https://ollama.com)
-2. Start the server and pull a model:
+1. Build or install from [github.com/ggerganov/llama.cpp](https://github.com/ggerganov/llama.cpp)
+2. Download a GGUF model (for example `qwen3.5:2b` from Hugging Face) and start:
 
     ```bash
-    ollama serve
-    ollama pull qwen3:0.6b
+    llama-server -m /path/to/model.gguf --port 8080
     ```
 
 3. Verify: `ultron model list`
 
-!!! tip "Best for: Apple Silicon Macs, consumer NVIDIA GPUs, CPU-only systems"
+!!! tip "Best for: Apple Silicon Macs, consumer NVIDIA GPUs, AMD GPUs, CPU-only systems"
 
 ### vLLM
 

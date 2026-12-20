@@ -36,7 +36,7 @@ All scripts accept `--model` and `--engine` flags to select a specific model or 
 
 ```bash
 uv run python examples/scheduled_ops/daily_digest.py \
-    --model qwen3:8b --engine ollama --topics "AI,finance"
+    --model qwen3:8b --engine llamacpp --topics "AI,finance"
 ```
 
 ### 2. Set up schedules using the CLI

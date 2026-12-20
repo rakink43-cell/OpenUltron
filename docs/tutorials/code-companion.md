@@ -10,7 +10,7 @@ This tutorial walks through `examples/code_companion/` — three developer-focus
 !!! tip "Prerequisites"
     - Python 3.10 or later
     - Ultron installed: `uv sync --extra dev` from the repository root
-    - An inference engine running — Ollama locally or a cloud API key in `.env`
+    - An inference engine running — llama.cpp locally or a cloud API key in `.env`
     - For `reviewer.py` and `code_review.py`: a git repository with at least two branches or commits
 
 ## The Three Scripts
@@ -46,7 +46,7 @@ All three scripts follow the same structure. Understanding this pattern lets you
 ```python title="Core SDK pattern" hl_lines="4 5 6"
 from ultron import Ultron
 
-j = Ultron(model="qwen3:8b", engine_key="ollama")  # (1)!
+j = Ultron(model="qwen3:8b", engine_key="llamacpp")  # (1)!
 try:
     response = j.ask(
         prompt,                      # (2)!
@@ -94,7 +94,7 @@ The final output is structured with four sections: **Summary**, **Issues Found**
 | `--branch` | `HEAD` | Branch or commit to review |
 | `--base` | `main` | Base branch to diff against |
 | `--model` | `qwen3:8b` | Model identifier |
-| `--engine` | `ollama` | Engine backend |
+| `--engine` | `llamacpp` | Engine backend |
 
 ## Debug Assistant
 
@@ -128,7 +128,7 @@ The output has three sections: **Root Cause**, **Proposed Fix** (concrete code c
 | `--error` | (required) | Error message or stack trace |
 | `--file` | (none) | Optional file path where the error occurred |
 | `--model` | `qwen3:8b` | Model identifier |
-| `--engine` | `ollama` | Engine backend |
+| `--engine` | `llamacpp` | Engine backend |
 
 ## Test Generator
 
@@ -165,15 +165,14 @@ The generated tests follow these guidelines (enforced via the prompt):
 | `--framework` | `pytest` | Test framework (`pytest` or `unittest`) |
 | `--output` | `test_<name>.py` | Output file path |
 | `--model` | `qwen3:8b` | Model identifier |
-| `--engine` | `ollama` | Engine backend |
+| `--engine` | `llamacpp` | Engine backend |
 
 ## Engine Selection
 
-=== "Ollama (local)"
+=== "llama.cpp (local)"
 
     ```bash title="Terminal"
-    ollama serve
-    ollama pull qwen3:8b
+    llama-server -m /path/to/model.gguf --port 8080
     python examples/code_companion/reviewer.py --branch feature-x
     ```
 

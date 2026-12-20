@@ -45,9 +45,6 @@ default = "vllm"
 [engine.vllm]
 host = "http://localhost:8001"            # vLLM serving port
 
-[engine.ollama]
-host = "http://localhost:11434"
-
 [engine.sglang]
 host = "http://localhost:30000"
 

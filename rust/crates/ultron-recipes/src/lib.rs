@@ -134,7 +134,7 @@ description = "A coding-focused assistant"
 version = "0.1.0"
 kind = "assistant"
 model = "qwen3:8b"
-engine_key = "ollama"
+engine_key = "llamacpp"
 agent_type = "native_react"
 max_turns = 10
 temperature = 0.7
@@ -147,7 +147,7 @@ routing_policy = "heuristic"
         let recipe = load_recipe(RECIPE_TOML).expect("should parse");
         assert_eq!(recipe.name, "coding_assistant");
         assert_eq!(recipe.model.as_deref(), Some("qwen3:8b"));
-        assert_eq!(recipe.engine_key.as_deref(), Some("ollama"));
+        assert_eq!(recipe.engine_key.as_deref(), Some("llamacpp"));
         assert_eq!(recipe.agent_type.as_deref(), Some("native_react"));
         assert_eq!(recipe.max_turns, Some(10));
         assert_eq!(recipe.tools.as_ref().map(|t| t.len()), Some(3));

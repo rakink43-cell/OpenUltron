@@ -30,6 +30,7 @@ from fastapi.responses import Response, StreamingResponse
 from pydantic import BaseModel, Field
 
 from ultron.engine.openai_compat_engines import normalize_openai_base_url
+from ultron.server.local_inference import local_chat, resolve_local_model
 from ultron.server.ultron_safety import log_action, recent_actions, redact
 
 logger = logging.getLogger(__name__)
@@ -90,9 +91,6 @@ def _endpoint(model: str) -> tuple[str, dict[str, str], str]:
         model = default
     return f"{base}/chat/completions", {"Authorization": f"Bearer {key}"}, model
 
-
-LOCAL_URL = os.environ.get("OLLAMA_HOST", "http://localhost:11434").rstrip("/")
-LOCAL_MODEL = os.environ.get("OMNIROUTE_LOCAL_FALLBACK", "qwen3.5:2b")
 
 _YES = re.compile(
     r"^\s*(yes|yeah|yep|yup|ok(ay)?|sure|send( it| now)?|go ahead|confirm(ed)?|do it|"
@@ -537,19 +535,14 @@ _STARTED = time.time()
 
 
 def _local(messages: list[dict[str, Any]]) -> dict[str, Any]:
+    """Local fallback: ask the configured local engine without tools."""
     t = time.time()
-    r = httpx.post(
-        f"{LOCAL_URL}/v1/chat/completions",
-        json={
-            "model": LOCAL_MODEL,
-            "messages": [m for m in messages if m.get("role") != "tool"],
-            "max_tokens": 700,
-        },
-        timeout=120,
+    model = resolve_local_model()
+    msg = local_chat(
+        [m for m in messages if m.get("role") != "tool"], model=model, max_tokens=700
     )
-    r.raise_for_status()
-    _BRAIN.update(model=LOCAL_MODEL, ms=int((time.time() - t) * 1000))
-    return r.json()["choices"][0]["message"]
+    _BRAIN.update(model=model, ms=int((time.time() - t) * 1000))
+    return msg
 
 
 def _chat(messages: list[dict[str, Any]], tools: bool) -> dict[str, Any]:
@@ -569,7 +562,9 @@ def _chat(messages: list[dict[str, Any]], tools: bool) -> dict[str, Any]:
         return data["choices"][0]["message"]
     except Exception as exc:
         logger.warning(
-            "Cloud brain failed (%s); using local %s without tools", exc, LOCAL_MODEL
+            "Cloud brain failed (%s); using local %s without tools",
+            exc,
+            resolve_local_model(),
         )
         return _local(messages)
 
@@ -652,7 +647,7 @@ def _chat_stream(  # -> Generator[str, None, dict]
         logger.warning(
             "Cloud brain stream failed (%s); using local %s without tools",
             exc,
-            LOCAL_MODEL,
+            resolve_local_model(),
         )
         msg = _local(messages)
         if msg.get("content"):

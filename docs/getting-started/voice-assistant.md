@@ -19,7 +19,7 @@ This guide provides the official, self-contained setup path for running OpenUltr
 | Python | 3.11 – 3.13 | Python 3.14 is unsupported (`requires-python = ">=3.11,<3.14"`) |
 | `uv` | Latest | Python package and virtual-environment manager |
 | Node.js | 22+ | Required for the HUD frontend (and optional OmniRoute) |
-| Ollama | Latest (optional if using cloud) | Local fallback model and local screen-reading vision model |
+| OpenAI-compatible server (llama.cpp, vLLM, ...) | Any (optional if using cloud) | Local fallback model and local screen-reading vision model |
 | Rust toolchain | Stable (optional) | Required only when adding `--group desktop-native` |
 
 ---
@@ -57,25 +57,25 @@ cd ..
 
 ---
 
-## 3. Configure local inference (Ollama)
+## 3. Configure local inference (llama.cpp)
 
-Start Ollama and pull the default local fallback model:
+Start a local llama.cpp server with a model loaded:
 
 ```bash
-ollama pull qwen3.5:2b
+llama-server -m /path/to/model.gguf --port 8080
 ```
 
 Initialize Ultron configuration non-interactively (no prompts, no telemetry opt-in):
 
 ```bash
-uv run ultron init --engine ollama --no-download --no-analytics --force
+uv run ultron init --engine llamacpp --no-download --no-analytics --force
 ```
 
 ---
 
 ## 4. Optional: configure OmniRoute free cloud routing
 
-If you want faster cloud responses with automatic local Ollama fallback:
+If you want faster cloud responses with automatic local fallback:
 
 1. Install OmniRoute and bind it to loopback only (`127.0.0.1:20128`):
 

@@ -504,7 +504,7 @@ Trace
   query: "What is 2+2?"
   agent: "orchestrator"
   model: "qwen3:8b"
-  engine: "ollama"
+  engine: "llamacpp"
   steps:
     [0] GENERATE  -- model inference, 0.8s, 150 tokens
     [1] TOOL_CALL -- calculator, 0.01s, success
