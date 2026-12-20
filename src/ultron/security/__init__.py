@@ -123,7 +123,9 @@ def setup_security(
             bus=bus,
         )
     except Exception as exc:
-        logger.debug("Failed to set up audit logger: %s", exc)
+        if config.security.profile in {"shared", "server"}:
+            raise RuntimeError("Audit logger initialization failed") from exc
+        logger.warning("Failed to set up audit logger: %s", exc)
 
     return SecurityContext(
         engine=engine,
