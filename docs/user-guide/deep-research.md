@@ -18,8 +18,8 @@ This writes a pre-configured `~/.openjarvis/config.toml` for the deep research a
 ### 2. Index your documents
 
 ```bash
-# Install Ollama: https://ollama.com
-ollama pull qwen3.5:9b
+# Start a local llama.cpp server with your model
+llama-server -m /path/to/model.gguf --port 8080
 
 # Index a directory of files
 ultron memory index ./docs/
@@ -67,7 +67,7 @@ The preset writes this to `~/.openjarvis/config.toml`:
 
 ```toml
 [engine]
-default = "ollama"
+default = "llamacpp"
 
 [intelligence]
 default_model = "qwen3.5:9b"

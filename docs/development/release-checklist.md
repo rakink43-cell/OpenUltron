@@ -18,7 +18,7 @@ For each platform below, start from a fresh user account / VM snapshot. Run the 
 
 1. **Install completes ≤ 5 min** on typical broadband.
 2. **`ultron` (no args)** drops into a chat session within 2 s.
-3. **First chat turn returns a response** from `qwen3.5:2b` via Ollama.
+3. **First chat turn returns a response** from `qwen3.5:2b` via the configured local engine (llama.cpp) or cloud key.
 4. **Banner shows background work** ("Setting up in background: …") while it's still going.
 5. **Completion notification fires** between turns when the bg work finishes (Rust extension or a model).
 6. **`ultron doctor`** exits 0 once all bg work completes; shows the Background tasks table.

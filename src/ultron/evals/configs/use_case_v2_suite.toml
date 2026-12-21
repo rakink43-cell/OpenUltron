@@ -19,7 +19,7 @@ seed = 42
 
 [[models]]
 name = "qwen3:8b"
-engine = "ollama"
+engine = "llamacpp"
 
 [[benchmarks]]
 name = "coding_assistant"

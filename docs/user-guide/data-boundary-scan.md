@@ -83,7 +83,7 @@ Static Deep Research targeting uses configuration only (no request overrides):
 
 Model identifiers that contain vendor names (for example `deepseek-r1` or
 `openai/gpt-oss`) are not treated as cloud-bound when their effective engine is
-explicitly local, such as Ollama.
+explicitly local, such as `llamacpp` or `mlx`.
 
 ## Status levels
 
@@ -121,7 +121,7 @@ preferred_engine = ""
 default_model = ""  # local model name only
 
 [engine]
-default = "ollama"  # or another local engine
+default = "llamacpp"  # or another local engine
 
 [tools]
 enabled = ""

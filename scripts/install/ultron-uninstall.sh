@@ -6,7 +6,7 @@
 #   ~/.local/bin/ultron
 #   ~/.local/bin/ultron-uninstall
 #
-# Does NOT remove: ollama, uv, or the Rust toolchain.
+# Does NOT remove: uv or the Rust toolchain.
 
 set -euo pipefail
 
@@ -106,10 +106,6 @@ if [[ -f "$OPENJARVIS_HOME/.state/bg.pid" ]]; then
     fi
 fi
 
-if command -v ollama >/dev/null 2>&1; then
-    ollama stop >/dev/null 2>&1 || true
-fi
-
 if [[ -d "$OPENJARVIS_HOME" ]]; then
     rm -rf -- "$OPENJARVIS_HOME"
     echo "Removed $OPENJARVIS_HOME"
@@ -127,7 +123,6 @@ cat <<EOF
 Ultron removed.
 
 Left intact (may be used by other tools):
-  - Ollama       (uninstall: brew uninstall ollama  /  rm -f /usr/local/bin/ollama)
   - uv           (uninstall: rm -rf ~/.local/share/uv ~/.cargo/bin/uv)
   - Rust toolchain (uninstall: rustup self uninstall)
 EOF

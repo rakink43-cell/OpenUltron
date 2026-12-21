@@ -79,8 +79,6 @@ class TestChatCommand:
         assert "--engine" in result.output
         assert "--model" in result.output
         assert "--pick-model" in result.output
-        assert "--num-ctx" in result.output
-        assert "--num-gpu" in result.output
         assert "--agent" in result.output
         assert "--tools" in result.output
         assert "--system" in result.output
@@ -470,10 +468,6 @@ class TestChatAgents:
                 "ultron.cli._model_switch.tty_wants_model_picker",
                 return_value=False,
             ),
-            patch(
-                "ultron.cli._runtime_panel.tty_wants_runtime_panel",
-                return_value=False,
-            ),
         ):
             result = CliRunner().invoke(
                 chat,
@@ -675,10 +669,6 @@ class TestChatAgents:
                 "ultron.cli._model_switch.tty_wants_model_picker",
                 return_value=False,
             ),
-            patch(
-                "ultron.cli._runtime_panel.tty_wants_runtime_panel",
-                return_value=False,
-            ),
         ):
             result = CliRunner().invoke(
                 chat,
@@ -729,10 +719,6 @@ class TestChatAgents:
             ),
             patch(
                 "ultron.cli._model_switch.tty_wants_model_picker",
-                return_value=False,
-            ),
-            patch(
-                "ultron.cli._runtime_panel.tty_wants_runtime_panel",
                 return_value=False,
             ),
         ):
@@ -786,10 +772,6 @@ class TestChatMcpTools:
             patch("ultron.intelligence.register_builtin_models"),
             patch(
                 "ultron.cli._model_switch.tty_wants_model_picker",
-                return_value=False,
-            ),
-            patch(
-                "ultron.cli._runtime_panel.tty_wants_runtime_panel",
                 return_value=False,
             ),
             patch("ultron.mcp.loader.load_mcp_tools_from_config", loader),

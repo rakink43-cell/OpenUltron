@@ -7,7 +7,7 @@
 #   ultron ask --agent orchestrator "Find and fix the bug in test_utils.py"
 
 [engine]
-default = "ollama"
+default = "llamacpp"
 
 [intelligence]
 default_model = "qwen3.5:9b"

@@ -109,7 +109,10 @@ def test_transcribe_endpoint_surfaces_backend_error(client, mock_speech_backend)
     )
 
     assert response.status_code == 500
-    assert "missing cublas64_12.dll" in response.json()["detail"]
+    detail = response.json()["detail"]
+    assert detail == "Speech transcription failed."
+    # Backend exception text (paths, library names) must not reach the client.
+    assert "cublas64_12.dll" not in detail
 
 
 def test_transcribe_no_file(client):

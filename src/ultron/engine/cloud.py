@@ -204,7 +204,7 @@ def _is_google_model(model: str) -> bool:
 # Positive prefix predicate for genuine OpenAI models. Kept in sync with
 # ``server/cloud_router.py:_OPENAI_PREFIXES`` so local-vs-cloud classification
 # agrees across the codebase. Used by ``_client_for_model``/``can_serve`` so the
-# cloud engine never claims it can serve an unrecognized (e.g. local Ollama)
+# cloud engine never claims it can serve an unrecognized (e.g. local)
 # model name just because an OpenAI key happens to be present (see #335).
 _OPENAI_PREFIXES = ("gpt-", "chatgpt-", "o1", "o3", "o4")
 
@@ -212,7 +212,7 @@ _OPENAI_PREFIXES = ("gpt-", "chatgpt-", "o1", "o3", "o4")
 def _is_openai_model(model: str) -> bool:
     """True only for genuine OpenAI models (gpt-*, chatgpt-*, o1/o3/o4 series).
 
-    Defined positively so that an unrecognized model name (a local Ollama model
+    Defined positively so that an unrecognized model name (a local model
     like ``qwen3.5:0.8b``, or a typo) is NOT treated as an OpenAI model. This is
     the routing surface ``can_serve`` relies on; ``generate``/``stream`` keep
     their OpenAI fall-through so an explicitly-requested unknown cloud model
@@ -2097,7 +2097,7 @@ class CloudEngine(InferenceEngine):
 
         Mirrors the routing in ``generate``/``stream``, but is intentionally
         *stricter* on the OpenAI fall-through: only genuine OpenAI models map to
-        the OpenAI client. Unrecognized names (e.g. a local Ollama model like
+        the OpenAI client. Unrecognized names (e.g. a local model like
         ``qwen3.5:0.8b``) return ``None`` so ``can_serve`` declines them and the
         cloud engine is not mis-selected as a fallback when the local engine is
         transiently down and any (even dummy) ``OPENAI_API_KEY`` is set (#335).

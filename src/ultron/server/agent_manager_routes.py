@@ -44,6 +44,42 @@ def _get_runtime_event_bus(runtime: Any = None) -> Any:
     return bus if bus is not None else get_event_bus()
 
 
+def _authorize_credential_operation(
+    request: Request, operation: str, *, required: tuple[str, ...]
+) -> None:
+    """Gate a credential operation on the server principal's capabilities.
+
+    Credential read/write/delete and SendBlue credential probes run through the
+    canonical ``authorize_secured_operation`` gates, exactly like the agent
+    admin routes in ``api_routes.py``: under a default-deny or restricted policy
+    a caller without ``system:admin`` is refused before any credential is read
+    from disk, written to disk, or echoed in a response. When no capability
+    policy is configured the gate is a no-op (the same local-mode default the
+    rest of the server uses), so legitimate desktop callers keep working.
+    """
+    from ultron.security.runtime import authorize_secured_operation
+
+    state = request.app.state
+    result = authorize_secured_operation(
+        operation,
+        required,
+        bus=getattr(state, "bus", None),
+        capability_policy=getattr(state, "capability_policy", None),
+        rate_limiter=getattr(state, "rate_limiter", None),
+        agent_id="server:api",
+    )
+    if result.success:
+        return
+    content = str(result.content or "")
+    if "Capability '" in content and " denied " in content:
+        raise HTTPException(status_code=403, detail="Action is not allowed.")
+    if content.startswith("Rate limit exceeded"):
+        raise HTTPException(
+            status_code=429, detail="Too many requests. Try again later."
+        )
+    raise HTTPException(status_code=403, detail="Action is not allowed.")
+
+
 def _start_managed_worker(app_state: Any, target: Any, *, name: str) -> Any:
     """Start a tracked worker with an isolated copy of the caller's context."""
 
@@ -227,7 +263,7 @@ def _unregister_mcp_client(app_state: Any, client: Any) -> None:
 
 class _LightweightSystem:
     """Minimal system facade for the executor — avoids rebuilding the
-    full UltronSystem (which picks a random model from Ollama)."""
+    full UltronSystem with random model discovery."""
 
     def __init__(
         self,
@@ -303,13 +339,11 @@ def _make_lightweight_system(
         key = pref or cfg.engine.default
         resolved = get_engine(cfg, key)
 
-        if resolved is not None:
-            plain_engine = resolved[1]
-        else:
-            from ultron.engine.ollama import OllamaEngine
-
-            host = cfg.engine.ollama.host if cfg else ""
-            plain_engine = OllamaEngine(host=host) if host else OllamaEngine()
+        if resolved is None:
+            raise RuntimeError(
+                f"No healthy inference engine for configured engine {key!r}"
+            )
+        plain_engine = resolved[1]
 
         # Wrap with InstrumentedEngine so agent ticks are recorded
         # in telemetry (FLOPs, energy, cost savings).
@@ -902,9 +936,9 @@ async def _stream_managed_agent(
     config = agent_record.get("config", {})
     # Resolve the model: prefer the agent's own config, then the server's
     # resolved model (app.state.model — what the engine was booted with),
-    # and only then the legacy engine._model attr. OllamaEngine takes the
-    # model per-call and exposes no _model attr, so without the app_state
-    # fallback this resolved to "" and Ollama 400'd on an empty model.
+    # and only then the legacy engine._model attr. Engines take the model
+    # per-call and expose no _model attr, so without the app_state fallback
+    # this resolved to "" and the engine rejected an empty model.
     model = (
         config.get("model")
         or getattr(app_state, "model", None)
@@ -1267,7 +1301,7 @@ async def _stream_managed_agent(
                                 "total_tokens": total_tok or (prompt_tok + comp_tok),
                             },
                             "telemetry": {
-                                "engine": "ollama",
+                                "engine": getattr(engine, "engine_id", "engine"),
                                 "model_id": model,
                                 "total_ms": round(elapsed_s * 1000),
                                 "tokens_per_sec": speed,
@@ -1727,8 +1761,8 @@ def create_agent_manager_router(
         except ValueError:
             raise HTTPException(status_code=409, detail="Agent is already running")
 
-        # Re-use the server's engine + model so we don't pick a
-        # random model from Ollama's list.
+        # Re-use the server's engine + model so we don't pick an
+        # arbitrary model from discovery.
         app_state = request.app.state
         server_engine = getattr(app_state, "engine", None)
         server_model = getattr(app_state, "model", "")
@@ -2391,27 +2425,83 @@ def create_agent_manager_router(
 
     @tools_router.post("/{tool_name}/credentials")
     async def save_tool_credentials(tool_name: str, request: Request):
-        from ultron.core.credentials import save_credential
+        """Save one or more credential values for a known tool.
 
-        body = await request.json()
-        saved = []
+        Gated on ``system:admin`` before the body is parsed, the tool name is
+        checked against the declared credential inventory, and every failure
+        returns a fixed sentence: a malformed body, an undeclared key, or a
+        storage error must never echo submitted values or exception text.
+        """
+        _authorize_credential_operation(
+            request, "tool_credentials_save", required=("system:admin",)
+        )
+        from ultron.core.credentials import TOOL_CREDENTIALS, save_credential
+
+        declared = TOOL_CREDENTIALS.get(tool_name)
+        if not declared:
+            raise HTTPException(status_code=404, detail="Unknown tool.")
+        try:
+            body = await request.json()
+        except Exception:
+            raise HTTPException(status_code=400, detail="Invalid credential payload.")
+        if not isinstance(body, dict) or not body:
+            raise HTTPException(status_code=400, detail="Invalid credential payload.")
+        if len(body) > 32:
+            raise HTTPException(status_code=400, detail="Invalid credential payload.")
         for key, value in body.items():
-            save_credential(tool_name, key, value)
-            saved.append(key)
+            if key not in declared:
+                raise HTTPException(status_code=400, detail="Unknown credential key.")
+            if not isinstance(value, str) or not value.strip():
+                raise HTTPException(status_code=400, detail="Invalid credential value.")
+        saved: list[str] = []
+        try:
+            for key, value in body.items():
+                save_credential(tool_name, key, value)
+                saved.append(key)
+        except ValueError:
+            raise HTTPException(status_code=400, detail="Invalid credential value.")
+        except Exception:
+            logger.exception("Credential save failed")
+            raise HTTPException(status_code=500, detail="Request failed.")
         return {"saved": saved}
 
     @tools_router.delete("/{tool_name}/credentials/{key}")
-    def remove_tool_credential(tool_name: str, key: str):
-        from ultron.core.credentials import delete_credential
+    def remove_tool_credential(tool_name: str, key: str, request: Request):
+        _authorize_credential_operation(
+            request, "tool_credentials_delete", required=("system:admin",)
+        )
+        from ultron.core.credentials import TOOL_CREDENTIALS, delete_credential
 
-        delete_credential(tool_name, key)
+        declared = TOOL_CREDENTIALS.get(tool_name)
+        if not declared:
+            raise HTTPException(status_code=404, detail="Unknown tool.")
+        if key not in declared:
+            raise HTTPException(status_code=400, detail="Unknown credential key.")
+        try:
+            delete_credential(tool_name, key)
+        except ValueError:
+            raise HTTPException(status_code=400, detail="Unknown credential key.")
+        except Exception:
+            logger.exception("Credential delete failed")
+            raise HTTPException(status_code=500, detail="Request failed.")
         return {"deleted": key}
 
     @tools_router.get("/{tool_name}/credentials/status")
-    def credential_status(tool_name: str):
-        from ultron.core.credentials import get_credential_status
+    def credential_status(tool_name: str, request: Request):
+        """Return configured-vs-missing booleans only — never credential values."""
+        _authorize_credential_operation(
+            request, "tool_credentials_status", required=("system:admin",)
+        )
+        from ultron.core.credentials import TOOL_CREDENTIALS, get_credential_status
 
-        return get_credential_status(tool_name)
+        if tool_name not in TOOL_CREDENTIALS:
+            raise HTTPException(status_code=404, detail="Unknown tool.")
+        try:
+            status = get_credential_status(tool_name)
+        except Exception:
+            logger.exception("Credential status failed")
+            raise HTTPException(status_code=500, detail="Request failed.")
+        return {str(k): bool(v) for k, v in status.items()}
 
     # ── SendBlue auto-setup helpers ─────────────────────────
 
@@ -2419,10 +2509,26 @@ def create_agent_manager_router(
 
     @sendblue_router.post("/verify")
     async def sendblue_verify(request: Request):
-        """Verify SendBlue credentials and return assigned phone lines."""
-        body = await request.json()
+        """Verify SendBlue credentials and return assigned phone lines.
+
+        The supplied keys are only forwarded to SendBlue; they are never
+        echoed, logged, or returned. Upstream and exception text is replaced
+        with fixed sentences so an upstream error body cannot leak account or
+        credential details to the caller.
+        """
+        _authorize_credential_operation(
+            request, "channel_credentials_verify", required=("system:admin",)
+        )
+        try:
+            body = await request.json()
+        except Exception:
+            raise HTTPException(status_code=400, detail="Invalid request body.")
+        if not isinstance(body, dict):
+            raise HTTPException(status_code=400, detail="Invalid request body.")
         api_key_id = body.get("api_key_id", "")
         api_secret_key = body.get("api_secret_key", "")
+        if not isinstance(api_key_id, str) or not isinstance(api_secret_key, str):
+            raise HTTPException(status_code=400, detail="Invalid request body.")
         if not api_key_id or not api_secret_key:
             raise HTTPException(
                 status_code=400,
@@ -2447,8 +2553,8 @@ def create_agent_manager_router(
                 )
             if resp.status_code >= 400:
                 raise HTTPException(
-                    status_code=resp.status_code,
-                    detail=f"SendBlue API error: {resp.text[:200]}",
+                    status_code=502,
+                    detail="SendBlue request failed.",
                 )
             data = resp.json()
             # data might be a list of lines or {"lines": [...]}
@@ -2474,23 +2580,33 @@ def create_agent_manager_router(
             return {
                 "valid": True,
                 "numbers": numbers,
-                "raw": data,
             }
         except HTTPException:
             raise
-        except Exception as exc:
+        except Exception:
+            logger.exception("SendBlue credential verification failed")
             raise HTTPException(
                 status_code=502,
-                detail=f"Failed to reach SendBlue: {exc}",
+                detail="Could not reach SendBlue. Check your network and try again.",
             )
 
     @sendblue_router.post("/register-webhook")
     async def sendblue_register_webhook(request: Request):
         """Auto-register the /webhooks/sendblue endpoint with SendBlue."""
-        body = await request.json()
+        _authorize_credential_operation(
+            request, "channel_credentials_register_webhook", required=("system:admin",)
+        )
+        try:
+            body = await request.json()
+        except Exception:
+            raise HTTPException(status_code=400, detail="Invalid request body.")
+        if not isinstance(body, dict):
+            raise HTTPException(status_code=400, detail="Invalid request body.")
         api_key_id = body.get("api_key_id", "")
         api_secret_key = body.get("api_secret_key", "")
         webhook_url = body.get("webhook_url", "")
+        if not isinstance(webhook_url, str):
+            raise HTTPException(status_code=400, detail="Invalid request body.")
         if not webhook_url:
             raise HTTPException(
                 status_code=400,
@@ -2515,22 +2631,32 @@ def create_agent_manager_router(
             return {
                 "registered": resp.status_code < 300,
                 "status": resp.status_code,
-                "response": resp.json() if resp.status_code < 300 else resp.text[:200],
             }
-        except Exception as exc:
+        except Exception:
+            logger.exception("SendBlue webhook registration failed")
             raise HTTPException(
                 status_code=502,
-                detail=f"Failed to register webhook: {exc}",
+                detail="Could not register the SendBlue webhook. Try again.",
             )
 
     @sendblue_router.post("/test")
     async def sendblue_test(request: Request):
         """Send a test message via SendBlue to verify the setup works."""
-        body = await request.json()
+        _authorize_credential_operation(
+            request, "channel_credentials_test", required=("system:admin",)
+        )
+        try:
+            body = await request.json()
+        except Exception:
+            raise HTTPException(status_code=400, detail="Invalid request body.")
+        if not isinstance(body, dict):
+            raise HTTPException(status_code=400, detail="Invalid request body.")
         api_key_id = body.get("api_key_id", "")
         api_secret_key = body.get("api_secret_key", "")
         from_number = body.get("from_number", "")
         to_number = body.get("to_number", "")
+        if not all(isinstance(v, str) for v in (from_number, to_number)):
+            raise HTTPException(status_code=400, detail="Invalid request body.")
         if not to_number:
             raise HTTPException(
                 status_code=400,
@@ -2564,12 +2690,12 @@ def create_agent_manager_router(
             return {
                 "sent": resp.status_code < 300,
                 "status": resp.status_code,
-                "response": resp.json() if resp.status_code < 300 else resp.text[:200],
             }
-        except Exception as exc:
+        except Exception:
+            logger.exception("SendBlue test message failed")
             raise HTTPException(
                 status_code=502,
-                detail=f"Failed to send test message: {exc}",
+                detail="Could not send the SendBlue test message. Try again.",
             )
 
     @sendblue_router.get("/health")

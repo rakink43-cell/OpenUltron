@@ -19,12 +19,10 @@ setup() {
     export PATH="$STUBS_DIR:/usr/bin:/bin"
 
     export GIT_STUB_LOG="$TEST_TMPDIR/git.log"
-    export OLLAMA_STUB_LOG="$TEST_TMPDIR/ollama.log"
     export UV_STUB_LOG="$TEST_TMPDIR/uv.log"
     export CURL_STUB_LOG="$TEST_TMPDIR/curl.log"
     export ULTRON_STUB_LOG="$TEST_TMPDIR/ultron.log"
     : > "$GIT_STUB_LOG"
-    : > "$OLLAMA_STUB_LOG"
     : > "$UV_STUB_LOG"
     : > "$CURL_STUB_LOG"
 
@@ -77,7 +75,7 @@ EOF
     chmod +x "$PER_TEST_STUBS/uv"
 
     # Copy other stubs, with the per-test uv first.
-    cp "$STUBS_DIR"/{git,curl,ollama,cargo,rustup} "$PER_TEST_STUBS/"
+    cp "$STUBS_DIR"/{git,curl,cargo,rustup} "$PER_TEST_STUBS/"
     chmod +x "$PER_TEST_STUBS"/*
 
     export PATH="$PER_TEST_STUBS:/usr/bin:/bin"
@@ -167,7 +165,7 @@ PY
     cat > "$OPENJARVIS_HOME/config.toml" <<'TOML'
 # Preserve user settings and comments.
 [engine]
-default = "ollama"
+default = "llamacpp"
 [analytics]
 enabled = false # Previous choice.
 flush_at_size = 7
@@ -183,7 +181,7 @@ TOML
     assert_analytics_preference "$OPENJARVIS_HOME/config.toml" true true
     grep -q '# Preserve user settings and comments.' "$OPENJARVIS_HOME/config.toml"
     grep -q '# Previous choice.' "$OPENJARVIS_HOME/config.toml"
-    grep -q 'default = "ollama"' "$OPENJARVIS_HOME/config.toml"
+    grep -q 'default = "llamacpp"' "$OPENJARVIS_HOME/config.toml"
     grep -q 'flush_at_size = 7' "$OPENJARVIS_HOME/config.toml"
 }
 
@@ -191,7 +189,7 @@ TOML
     run bash "$SCRIPT" --no-bg-orchestrator --minimal --no-analytics
     [ "$status" -eq 0 ]
     export OPENJARVIS_CONFIG="$TEST_TMPDIR/custom config.toml"
-    printf '# Custom config\n[engine]\ndefault = "ollama"\n' > "$OPENJARVIS_CONFIG"
+    printf '# Custom config\n[engine]\ndefault = "llamacpp"\n' > "$OPENJARVIS_CONFIG"
     run bash "$SCRIPT" --no-bg-orchestrator --minimal --analytics
     [ "$status" -eq 0 ]
     assert_analytics_preference "$OPENJARVIS_CONFIG" true true
@@ -270,13 +268,13 @@ IDEOF
 }
 
 @test "fails loudly when git is missing" {
-    # Build a minimal stubs dir that has curl/uv/ollama but NO git.
+    # Build a minimal stubs dir that has curl/uv but NO git.
     # We must NOT include /usr/bin or /bin in PATH because those dirs have real
     # git binaries on this system. Instead, provide only the commands the script
     # needs before it reaches the `need git` check (id, cat, bash).
     local no_git_stubs="$TEST_TMPDIR/no_git_stubs"
     mkdir -p "$no_git_stubs"
-    for f in curl uv ollama cargo rustup; do
+    for f in curl uv cargo rustup; do
         cp "$PER_TEST_STUBS/$f" "$no_git_stubs/"
         chmod +x "$no_git_stubs/$f"
     done
@@ -303,21 +301,12 @@ IDEOF
     grep -q "clone" "$GIT_STUB_LOG"
 }
 
-@test "--minimal skips foreground model pull" {
-    run bash "$SCRIPT" --no-bg-orchestrator --minimal
-    [ "$status" -eq 0 ]
-    # Ollama 'pull' should NOT have been called.
-    if [ -s "$OLLAMA_STUB_LOG" ]; then
-        ! grep -q "^pull " "$OLLAMA_STUB_LOG"
-    fi
-}
-
 @test "install succeeds with no system Python on PATH (#484)" {
     # Build a stubs dir with NO python3 / python — verifies the
     # bootstrap shims (get_anon_id, beacon, mark_done) are Python-free.
     local no_py_stubs="$TEST_TMPDIR/no_py_stubs"
     mkdir -p "$no_py_stubs"
-    for f in git curl uv ollama cargo rustup; do
+    for f in git curl uv cargo rustup; do
         cp "$PER_TEST_STUBS/$f" "$no_py_stubs/"
         chmod +x "$no_py_stubs/$f"
     done
@@ -329,13 +318,6 @@ IDEOF
             ln -sf "/bin/$util" "$no_py_stubs/$util"
         fi
     done
-    # pgrep may be absent on minimal BusyBox/Alpine hosts; stub it as
-    # "no matching process" so start_ollama's existing-daemon check
-    # falls through to the spawn path (which the ollama stub handles).
-    if [[ ! -x "$no_py_stubs/pgrep" ]]; then
-        printf '#!/bin/sh\nexit 1\n' > "$no_py_stubs/pgrep"
-        chmod +x "$no_py_stubs/pgrep"
-    fi
     PATH="$no_py_stubs" run bash "$SCRIPT" --no-bg-orchestrator --minimal
     [ "$status" -eq 0 ]
     # State file was still written (mark_done is Python-free).

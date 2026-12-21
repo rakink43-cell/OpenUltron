@@ -37,5 +37,5 @@ export function resolveChatEngine({
   if (selectedOwner === 'litellm') return 'litellm';
   return CLOUD_PREFIXES.some((prefix) => selectedModel.startsWith(prefix))
     ? 'cloud'
-    : 'ollama';
+    : 'local';
 }

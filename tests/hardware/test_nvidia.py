@@ -136,7 +136,7 @@ class TestNVIDIAEngineRecommendation:
         )
         assert recommend_engine(hw) == "vllm"
 
-    def test_v100_recommends_ollama(self):
+    def test_v100_recommends_llamacpp(self):
         hw = HardwareInfo(
             platform="linux",
             cpu_brand="Xeon",
@@ -149,9 +149,9 @@ class TestNVIDIAEngineRecommendation:
                 count=1,
             ),
         )
-        assert recommend_engine(hw) == "ollama"
+        assert recommend_engine(hw) == "llamacpp"
 
-    def test_rtx_4090_recommends_ollama(self):
+    def test_rtx_4090_recommends_llamacpp(self):
         hw = HardwareInfo(
             platform="linux",
             cpu_brand="i9-14900K",
@@ -164,7 +164,7 @@ class TestNVIDIAEngineRecommendation:
                 count=1,
             ),
         )
-        assert recommend_engine(hw) == "ollama"
+        assert recommend_engine(hw) == "llamacpp"
 
     def test_multi_gpu_config(self):
         """Multi-GPU datacenter setup still recommends vllm."""

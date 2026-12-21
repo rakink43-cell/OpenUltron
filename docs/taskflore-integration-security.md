@@ -177,5 +177,5 @@ uv run pytest tests/server/test_taskflore_runtime.py \
 - Verification of the TaskFlore application's own approval, sandbox, and audit
   tests in the TaskFlore repository.
 
-Do not treat the controls above as production approval or remove Ollama from
-TaskFlore until the full acceptance criteria and verification steps pass.
+Do not treat the controls above as production approval until the full
+acceptance criteria and verification steps pass.

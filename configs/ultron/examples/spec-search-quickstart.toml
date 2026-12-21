@@ -21,7 +21,7 @@
 # ---------------------------------------------------------------------------
 
 [engine]
-default = "ollama"               # swap to "vllm" on H100/RTX 6000 / DGX Spark
+default = "llamacpp"             # swap to "vllm" on H100/RTX 6000 / DGX Spark
 
 [intelligence]
 default_model = "qwen3.5:9b"     # the local student

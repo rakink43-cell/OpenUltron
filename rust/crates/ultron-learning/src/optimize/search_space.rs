@@ -20,7 +20,7 @@ use super::types::{DimensionType, SearchDimension, SearchSpace};
 ///         "low": 0.0, "high": 1.0,
 ///         "description": "Generation temperature" }
 ///     ],
-///     "fixed": { "engine": "ollama", "model": "qwen3:8b" },
+///     "fixed": { "engine": "llamacpp", "model": "qwen3:8b" },
 ///     "constraints": { "rules": ["SimpleAgent should only have max_turns = 1"] }
 ///   }
 /// }
@@ -182,7 +182,6 @@ pub fn default_search_space() -> SearchSpace {
                 name: "engine.backend".into(),
                 dim_type: DimensionType::Categorical,
                 values: vec![
-                    serde_json::json!("ollama"),
                     serde_json::json!("vllm"),
                     serde_json::json!("sglang"),
                     serde_json::json!("llamacpp"),
@@ -316,7 +315,7 @@ mod tests {
                         "values": ["simple", "orchestrator"]
                     }
                 ],
-                "fixed": { "engine": "ollama" },
+                "fixed": { "engine": "llamacpp" },
                 "constraints": {
                     "rules": ["SimpleAgent should only have max_turns = 1"]
                 }

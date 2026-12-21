@@ -8,7 +8,7 @@ model = "qwen3:8b"
 quantization = "q4_K_M"
 
 [engine]
-key = "ollama"
+key = "llamacpp"
 
 [agent]
 type = "native_react"

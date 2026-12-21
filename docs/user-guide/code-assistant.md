@@ -15,11 +15,11 @@ ultron init --preset code-assistant --force
 
 This writes a pre-configured `~/.openjarvis/config.toml` for the code assistant.
 
-### 2. Start a local LLM via Ollama
+### 2. Start a local LLM via llama.cpp
 
 ```bash
-# Install Ollama: https://ollama.com
-ollama pull qwen3.5:9b
+# Install llama.cpp: https://github.com/ggerganov/llama.cpp
+llama-server -m /path/to/model.gguf --port 8080
 ```
 
 ### 3. Ask a coding question
@@ -58,7 +58,7 @@ The preset writes this to `~/.openjarvis/config.toml`:
 
 ```toml
 [engine]
-default = "ollama"
+default = "llamacpp"
 
 [intelligence]
 default_model = "qwen3.5:9b"

@@ -41,28 +41,6 @@ import { isAutoUpdateDisabled, setAutoUpdateDisabled } from '../components/Deskt
 
 const CLOUD_KEY_STATUS_CHANGED = 'openjarvis-cloud-key-status-changed';
 
-function OllamaModelList() {
-  const [models, setModels] = useState<Array<{ name: string; size: number }>>([]);
-  useEffect(() => {
-    fetch('http://localhost:11434/api/tags')
-      .then(r => r.json())
-      .then(data => setModels((data.models || []).map((m: any) => ({ name: m.name, size: m.size }))))
-      .catch(() => setModels([]));
-  }, []);
-  if (models.length === 0) return <span className="text-xs" style={{ color: 'var(--color-text-tertiary)' }}>No models loaded</span>;
-  return (
-    <div className="flex flex-wrap gap-1">
-      {models.map(m => (
-        <span key={m.name} className="flex items-center gap-1 px-2 py-0.5 rounded text-[10px]"
-          style={{ background: 'var(--color-bg-tertiary)', color: 'var(--color-text)' }}>
-          <span style={{ width: 6, height: 6, borderRadius: '50%', background: 'var(--color-success)', display: 'inline-block' }} />
-          {m.name} ({(m.size / 1e9).toFixed(1)} GB)
-        </span>
-      ))}
-    </div>
-  );
-}
-
 function ApiKeyInput({
   keyName,
   placeholder,
@@ -349,7 +327,7 @@ export function SettingsPage() {
     try { return parseInt(localStorage.getItem('openjarvis-memory-max-tokens') || '2048'); } catch { return 2048; }
   });
 
-  const [srcKind, setSrcKind] = useState<InferenceSource['kind']>('ollama');
+  const [srcKind, setSrcKind] = useState<InferenceSource['kind']>('custom');
   const [customHost, setCustomHost] = useState('http://localhost:1234/v1');
   const [customModel, setCustomModel] = useState('');
   const [customEngine, setCustomEngine] = useState('lmstudio');
@@ -367,11 +345,7 @@ export function SettingsPage() {
 
   const saveSource = useCallback(async () => {
     try {
-      if (srcKind === 'custom') {
-        await setInferenceSource({ kind: 'custom', host: customHost, model: customModel, engine: customEngine, apiKey: customKey || undefined });
-      } else {
-        await setInferenceSource({ kind: 'ollama' });
-      }
+      await setInferenceSource({ kind: srcKind, host: customHost, model: customModel, engine: customEngine, apiKey: customKey || undefined });
       setSrcMsg('Saved — restart the app to apply.');
     } catch (e: any) {
       setSrcMsg(e?.message ?? 'Failed to save.');
@@ -618,19 +592,10 @@ export function SettingsPage() {
 
           {/* Inference source */}
           <Section title="Inference source">
-            <SettingRow label="Source" description="Where the app runs models. Applies after restart.">
-              <select
-                value={srcKind}
-                onChange={(e) => { setSrcKind(e.target.value as InferenceSource['kind']); setSrcMsg(''); }}
-                className="text-sm px-3 py-1.5 rounded-lg outline-none w-56"
-                style={{ background: 'var(--color-bg-secondary)', color: 'var(--color-text)', border: '1px solid var(--color-border)' }}
-              >
-                <option value="ollama">Bundled Ollama (default)</option>
-                <option value="custom">Custom OpenAI-compatible server</option>
-              </select>
+            <SettingRow label="Source" description="OpenAI-compatible server where the app runs models. Applies after restart.">
+              <span className="text-sm" style={{ color: 'var(--color-text-secondary)' }}>OpenAI-compatible server</span>
             </SettingRow>
-            {srcKind === 'custom' && (
-              <>
+            <>
                 <SettingRow label="Server URL" description="e.g. LM Studio: http://localhost:1234/v1">
                   <input type="text" value={customHost} onChange={(e) => { setCustomHost(e.target.value); setSrcMsg(''); }} placeholder="http://localhost:1234/v1"
                     className="text-sm px-3 py-1.5 rounded-lg outline-none w-56"
@@ -657,8 +622,7 @@ export function SettingsPage() {
                     className="text-sm px-3 py-1.5 rounded-lg outline-none w-56"
                     style={{ background: 'var(--color-bg-secondary)', color: 'var(--color-text)', border: '1px solid var(--color-border)' }} />
                 </SettingRow>
-              </>
-            )}
+            </>
             <SettingRow label="" description={srcMsg}>
               <button onClick={saveSource}
                 className="text-sm px-3 py-1.5 rounded-lg outline-none cursor-pointer"
@@ -670,12 +634,11 @@ export function SettingsPage() {
 
           {/* Models */}
           <Section title="Models">
-            <SettingRow label="Local models (Ollama)" description="Models available for local inference">
-              <OllamaModelList />
+            <SettingRow label="Local models" description="Served by the OpenAI-compatible endpoint configured above">
+              <span className="text-xs" style={{ color: 'var(--color-text-tertiary)' }}>
+                Load models on your endpoint (llama.cpp, vLLM, LM Studio, ...)
+              </span>
             </SettingRow>
-            <div className="text-xs mt-2 px-1" style={{ color: 'var(--color-text-tertiary)' }}>
-              Run <code className="px-1 py-0.5 rounded text-[11px]" style={{ background: 'var(--color-bg-tertiary)' }}>ollama pull &lt;model-name&gt;</code> in your terminal to add more models
-            </div>
             <SettingRow label="Cloud providers" description="Green dot means API key is configured">
               <div className="flex flex-wrap gap-3">
                 <CloudProviderStatus label="OpenAI" keyName="OPENAI_API_KEY" />

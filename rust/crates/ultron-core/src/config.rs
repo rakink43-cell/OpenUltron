@@ -34,22 +34,6 @@ fn default_config_dir_str() -> String {
 // ---------------------------------------------------------------------------
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct OllamaEngineConfig {
-    #[serde(default = "default_ollama_host")]
-    pub host: String,
-}
-
-fn default_ollama_host() -> String {
-    "http://localhost:11434".into()
-}
-
-impl Default for OllamaEngineConfig {
-    fn default() -> Self {
-        Self { host: default_ollama_host() }
-    }
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct VLLMEngineConfig {
     #[serde(default = "default_vllm_host")]
     pub host: String,
@@ -212,8 +196,6 @@ pub struct EngineConfig {
     #[serde(default = "default_engine_name")]
     pub default: String,
     #[serde(default)]
-    pub ollama: OllamaEngineConfig,
-    #[serde(default)]
     pub vllm: VLLMEngineConfig,
     #[serde(default)]
     pub sglang: SGLangEngineConfig,
@@ -234,14 +216,13 @@ pub struct EngineConfig {
 }
 
 fn default_engine_name() -> String {
-    "ollama".into()
+    "llamacpp".into()
 }
 
 impl Default for EngineConfig {
     fn default() -> Self {
         Self {
             default: default_engine_name(),
-            ollama: OllamaEngineConfig::default(),
             vllm: VLLMEngineConfig::default(),
             sglang: SGLangEngineConfig::default(),
             llamacpp: LlamaCppEngineConfig::default(),
@@ -961,7 +942,7 @@ mod tests {
     #[test]
     fn test_default_config() {
         let cfg = UltronConfig::default();
-        assert_eq!(cfg.engine.default, "ollama");
+        assert_eq!(cfg.engine.default, "llamacpp");
         assert_eq!(cfg.intelligence.temperature, 0.7);
         assert_eq!(cfg.intelligence.max_tokens, 1024);
         assert_eq!(cfg.agent.default_agent, "simple");
@@ -976,8 +957,8 @@ mod tests {
 [engine]
 default = "vllm"
 
-[engine.ollama]
-host = "http://custom:11434"
+[engine.llamacpp]
+host = "http://custom:8080"
 
 [intelligence]
 temperature = 0.5
@@ -992,7 +973,7 @@ mode = "block"
 "#;
         let cfg: UltronConfig = toml::from_str(toml_str).unwrap();
         assert_eq!(cfg.engine.default, "vllm");
-        assert_eq!(cfg.engine.ollama.host, "http://custom:11434");
+        assert_eq!(cfg.engine.llamacpp.host, "http://custom:8080");
         assert_eq!(cfg.intelligence.temperature, 0.5);
         assert_eq!(cfg.intelligence.max_tokens, 2048);
         assert_eq!(cfg.agent.default_agent, "orchestrator");

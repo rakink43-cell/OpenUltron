@@ -75,7 +75,7 @@ def _load_keys() -> dict[str, str]:
 
 def get_provider(model: str) -> str | None:
     """Return the provider for a model name, or None if it's a local model."""
-    # Bare GPT-OSS names and Ollama tags are local, despite the "gpt-" prefix.
+    # Bare GPT-OSS names are local, despite the "gpt-" prefix.
     # Provider-qualified IDs (e.g. "openai/gpt-oss-20b") still route to cloud.
     if model == "gpt-oss" or model.startswith(("gpt-oss:", "gpt-oss-")):
         return None
@@ -279,13 +279,24 @@ async def _stream_google(
         },
     }
 
+    # The API key travels in the ``x-goog-api-key`` header, never in the URL
+    # query string: a URL is recorded in client exception text and access logs
+    # even when the request itself fails.
     url = (
         f"https://generativelanguage.googleapis.com/v1beta/models/"
-        f"{model}:streamGenerateContent?alt=sse&key={api_key}"
+        f"{model}:streamGenerateContent?alt=sse"
     )
 
     async with httpx.AsyncClient(timeout=180) as client:
-        async with client.stream("POST", url, json=payload) as resp:
+        async with client.stream(
+            "POST",
+            url,
+            json=payload,
+            headers={
+                "x-goog-api-key": api_key,
+                "Content-Type": "application/json",
+            },
+        ) as resp:
             resp.raise_for_status()
             async for line in resp.aiter_lines():
                 if not line.startswith("data: "):
@@ -304,65 +315,6 @@ async def _stream_google(
                             yield text
                 except Exception:
                     pass
-
-
-# ---------------------------------------------------------------------------
-# Local (Ollama) direct streaming — bypasses engine routing entirely
-# ---------------------------------------------------------------------------
-
-
-def _ollama_host() -> str:
-    return os.environ.get("OLLAMA_HOST", "http://localhost:11434").rstrip("/")
-
-
-async def stream_local(
-    model: str,
-    messages: Sequence[Message],
-    temperature: float = 0.7,
-    max_tokens: int = 1024,
-) -> AsyncIterator[str]:
-    """Stream tokens directly from Ollama, bypassing the engine system."""
-    payload = {
-        "model": model,
-        "messages": _to_openai_msgs(messages),
-        "stream": True,
-        # Disable extended thinking (Qwen3.5 etc.) — when enabled all tokens
-        # go into the 'thinking' field and 'content' stays empty.
-        "think": False,
-        "options": {
-            "temperature": temperature,
-            "num_predict": max_tokens,
-        },
-    }
-    host = _ollama_host()
-    async with httpx.AsyncClient(timeout=300) as client:
-        async with client.stream("POST", f"{host}/api/chat", json=payload) as resp:
-            resp.raise_for_status()
-            async for line in resp.aiter_lines():
-                if not line:
-                    continue
-                try:
-                    data = json.loads(line)
-                    token = data.get("message", {}).get("content", "")
-                    if token:
-                        yield token
-                    if data.get("done"):
-                        break
-                except Exception:
-                    pass
-
-
-async def list_local_models() -> list[str]:
-    """Return Ollama model names directly from the Ollama API."""
-    host = _ollama_host()
-    try:
-        async with httpx.AsyncClient(timeout=10) as client:
-            resp = await client.get(f"{host}/api/tags")
-            resp.raise_for_status()
-            data = resp.json()
-            return [m["name"] for m in data.get("models", [])]
-    except Exception:
-        return []
 
 
 # ---------------------------------------------------------------------------

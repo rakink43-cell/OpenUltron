@@ -127,8 +127,9 @@ def messages_to_dicts(messages: Sequence[Message]) -> List[Dict[str, Any]]:
             ]
         if m.tool_call_id:
             d["tool_call_id"] = m.tool_call_id
-        # Vision: forward base64 images to the engine. Ollama's /api/chat
-        # accepts an "images" array on a message; text messages skip this.
+        # Vision: forward base64 images to the engine. Vision-capable
+        # OpenAI-compatible engines accept an "images" array on a message;
+        # text messages skip this.
         if getattr(m, "images", None):
             d["images"] = list(m.images)
         out.append(d)
@@ -138,7 +139,7 @@ def messages_to_dicts(messages: Sequence[Message]) -> List[Dict[str, Any]]:
 def estimate_prompt_tokens(messages: Sequence[Message]) -> int:
     """Estimate full prompt token count from message content.
 
-    Ollama's ``prompt_eval_count`` may report only *newly evaluated*
+    Some servers' ``prompt_eval_count`` may report only *newly evaluated*
     tokens when KV-cache hits occur, under-counting the system prompt
     and earlier conversation turns.  This helper provides a
     cache-agnostic estimate so that downstream cost / FLOPs / energy

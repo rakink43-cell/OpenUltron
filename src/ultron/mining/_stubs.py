@@ -106,7 +106,7 @@ class MiningProvider(ABC):
     """A mining provider — orchestrates a Pearl mining session.
 
     One provider per ``(hardware, engine, model)`` combo. All future
-    hardware/engine paths (Apple Silicon, AMD, Ollama) implement this exact
+    hardware/engine paths (Apple Silicon, AMD, llama.cpp) implement this exact
     contract. See spec §4.4.
     """
 

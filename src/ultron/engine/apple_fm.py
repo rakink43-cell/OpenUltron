@@ -16,7 +16,7 @@ Swift bindings at install time::
     ultron ask --engine afm --model afm-3-core "..."
 
 Measurement caveats specific to this backend — read before comparing numbers
-against MLX or Ollama:
+against MLX or vLLM:
 
 * ``session.stream_response`` yields **cumulative text snapshots**, each
   batching roughly 8-10 tokens. ``ttft`` is therefore time-to-first-*chunk*

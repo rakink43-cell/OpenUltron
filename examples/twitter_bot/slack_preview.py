@@ -48,7 +48,7 @@ FACTS = [
     "The learning loop uses personal traces to synthesize training data, refine agent behavior, and improve model selection over time. Four optimization layers: model weights, LM prompts, agentic logic, inference engine.",
     "Ultron is open source under Apache 2.0, built at Stanford at Hazy Research and the Scaling Intelligence Lab at SAIL. Because the tools for studying and building local-first AI should be available to everyone.",
     "Ultron supports 27 channel integrations including Slack, Discord, Telegram, WhatsApp. Adding a new channel is one file implementing BaseChannel with connect, send, and disconnect.",
-    "Ultron supports multiple inference engines: Ollama, vLLM, SGLang, llama.cpp. ultron init picks the right one for your hardware.",
+    "Ultron supports multiple inference engines: vLLM, SGLang, llama.cpp, MLX. ultron init picks the right one for your hardware.",
     "Install Ultron by running git clone https://github.com/codeWithNitish01/OpenUltron.git then cd OpenUltron then uv sync. Use ultron init to auto-detect hardware and configure the engine.",
     "Ultron memory and RAG supports four backends: SQLite FTS5 for keyword search, FAISS for vector similarity, ColBERT for token-level matching, and BM25 for probabilistic retrieval.",
     "Ultron ships with nine example projects: deep_research, code_companion, messaging_hub, scheduled_ops, browser_assistant, security_scanner, daily_digest, doc_qa, and multi_model_router.",
@@ -79,7 +79,7 @@ def main() -> None:
     print(f"Posting to #{SLACK_CHANNEL} every ~{INTERVAL_MINUTES} min")
     print()
 
-    j = Ultron(model="qwen3:32b", engine_key="ollama")
+    j = Ultron(model="qwen3:32b", engine_key="llamacpp")
     j._config.agent.max_turns = 5
 
     # Clean and index

@@ -14,8 +14,8 @@ class TestValidateConfigKey:
         field_type = validate_config_key("engine.default")
         assert field_type is str
 
-    def test_valid_engine_ollama_host(self):
-        field_type = validate_config_key("engine.ollama.host")
+    def test_valid_engine_vllm_host(self):
+        field_type = validate_config_key("engine.vllm.host")
         assert field_type is str
 
     def test_valid_intelligence_temperature(self):
@@ -40,7 +40,7 @@ class TestValidateConfigKey:
 
     def test_invalid_leaf_key(self):
         with pytest.raises(ValueError, match="Unknown config key"):
-            validate_config_key("engine.ollama.nonexistent")
+            validate_config_key("engine.vllm.nonexistent")
 
     def test_empty_key(self):
         with pytest.raises(ValueError):
@@ -57,9 +57,9 @@ class TestValidateConfigKey:
 
     def test_nested_dataclass_section_is_not_settable(self):
         with pytest.raises(ValueError, match="names a section") as exc_info:
-            validate_config_key("engine.ollama")
+            validate_config_key("engine.vllm")
 
-        assert "engine.ollama.host" in str(exc_info.value)
+        assert "engine.vllm.host" in str(exc_info.value)
 
     def test_list_of_dataclasses_is_not_settable(self):
         with pytest.raises(ValueError, match="names a section"):

@@ -10,7 +10,7 @@ This tutorial walks through `examples/deep_research/research.py` — a standalon
 !!! tip "Prerequisites"
     - Python 3.10 or later
     - Ultron installed: run `uv sync --extra dev` from the repository root
-    - An inference engine running — either Ollama locally (see below) or a cloud API key in your `.env` file
+    - An inference engine running — either llama.cpp locally (see below) or a cloud API key in your `.env` file
 
 ## Quick Start
 
@@ -77,7 +77,7 @@ from ultron import Ultron
 
 tools = ["web_search", "think", "file_write", "memory_store", "memory_search"]
 
-j = Ultron(model="qwen3:8b", engine_key="ollama")  # (1)!
+j = Ultron(model="qwen3:8b", engine_key="llamacpp")  # (1)!
 try:
     response = j.ask(
         "Research the following topic in depth and produce a report:\n\nquantum computing",
@@ -91,7 +91,7 @@ finally:
     j.close()
 ```
 
-1. Creates a `Ultron` instance targeting the local Ollama engine with `qwen3:8b`. Both parameters are optional — omitting them uses auto-detected defaults from `~/.openjarvis/config.toml`.
+1. Creates a `Ultron` instance targeting the local llama.cpp engine with `qwen3:8b`. Both parameters are optional — omitting them uses auto-detected defaults from `~/.openjarvis/config.toml`.
 2. Selects the `OrchestratorAgent`, which runs a multi-turn tool-calling loop rather than a single round-trip.
 3. The tool list is passed directly to the agent. All five tools are registered in the tool registry and need no further configuration.
 4. The system prompt instructs the model to cite sources and distinguish facts from emerging claims.
@@ -99,17 +99,16 @@ finally:
 
 ## Engine Configuration
 
-=== "Ollama (local)"
+=== "llama.cpp (local)"
 
-    Start the Ollama daemon and pull the model before running the script:
+    Start a llama.cpp server with the model loaded before running the script:
 
     ```bash title="Terminal"
-    ollama serve
-    ollama pull qwen3:8b
+    llama-server -m /path/to/model.gguf --port 8080
     python examples/deep_research/research.py "your topic here"
     ```
 
-    No flags needed — `--engine ollama` and `--model qwen3:8b` are the defaults.
+    No flags needed — `--engine llamacpp` and `--model qwen3:8b` are the defaults.
 
 === "Cloud API"
 
@@ -141,7 +140,7 @@ finally:
 | Flag | Default | Description |
 |---|---|---|
 | `--model` | `qwen3:8b` | Model identifier passed to the engine |
-| `--engine` | `ollama` | Engine backend (`ollama`, `cloud`, `vllm`, `llamacpp`, `mlx`) |
+| `--engine` | `llamacpp` | Engine backend (`llamacpp`, `cloud`, `vllm`, `llamacpp`, `mlx`) |
 | `--max-turns` | `15` | Maximum orchestrator loop iterations |
 | `--output` | (none) | File path to save the final report; if omitted, prints to stdout |
 

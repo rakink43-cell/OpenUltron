@@ -27,7 +27,7 @@ from ultron.connectors.hybrid_search import SearchHit
 class _MockEngine:
     """Engine stub that lets a test script the per-call response.
 
-    ``responses`` is a list of dicts in ``OllamaEngine.generate`` shape
+    ``responses`` is a list of dicts in engine ``generate`` shape
     (``content``, ``tool_calls``, ``usage``); each call to ``generate``
     consumes the next entry. When the script runs out, the engine repeats
     the final entry — handy for "loop forever" mock behaviors.
@@ -44,7 +44,6 @@ class _MockEngine:
         model: str,
         temperature: float = 0.0,
         max_tokens: int = 1024,
-        num_ctx: int = 8192,
         tools: Optional[List[Dict[str, Any]]] = None,
         **kwargs: Any,
     ) -> Dict[str, Any]:

@@ -53,11 +53,11 @@ def run_slack_daemon(
     from ultron.agents.deep_research import DeepResearchAgent
     from ultron.core.config import load_config
     from ultron.core.events import EventBus
-    from ultron.engine.ollama import OllamaEngine
     from ultron.security import setup_security
     from ultron.server.agent_manager_routes import (
         _build_deep_research_tools,
     )
+    from ultron.server.local_inference import local_engine
 
     # Write PID
     pid_path = Path(_PID_FILE)
@@ -67,7 +67,8 @@ def run_slack_daemon(
     # Build agent
     config = load_config()
     bus = EventBus(record_history=False)
-    security = setup_security(config, OllamaEngine(), bus)
+    _key, raw_engine, _model = local_engine(model or None)
+    security = setup_security(config, raw_engine, bus)
     engine = security.engine
     tools = _build_deep_research_tools(engine=engine, model=model)
     agent = DeepResearchAgent(

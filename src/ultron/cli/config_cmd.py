@@ -346,7 +346,7 @@ def _coerce_value(value: str, target_type: type) -> object:
 @click.argument("key")
 @click.argument("value")
 def set_config(key: str, value: str) -> None:
-    """Set a configuration value (e.g. ultron config set engine.ollama.host URL)."""
+    """Set a configuration value (e.g. ultron config set engine.vllm.host URL)."""
     import tomlkit
 
     from ultron.core.config import DEFAULT_CONFIG_DIR, validate_config_key

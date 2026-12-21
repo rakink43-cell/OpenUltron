@@ -45,8 +45,9 @@ LOCAL_ENGINES = {
     "exo",
     "gemma_cpp",
     "llamacpp",
+    "lmstudio",
+    "mlx",
     "nexa",
-    "ollama",
     "sglang",
     "uzu",
     "vllm",
@@ -91,24 +92,26 @@ def _run_research(
     from rich.theme import Theme
 
     from ultron.agents.research_loop import ResearchAgent
-    from ultron.connectors.embeddings import OllamaEmbedder
+    from ultron.connectors.embeddings import default_embedder
     from ultron.connectors.hybrid_search import HybridSearch
     from ultron.connectors.store import KnowledgeStore
-    from ultron.engine.ollama import OllamaEngine
 
     store_kwargs: dict = {}
     if knowledge_db:
         store_kwargs["db_path"] = knowledge_db
     store = KnowledgeStore(**store_kwargs)
 
-    # Research mode is wired specifically to Ollama: the planner prompt
-    # (gemma4:31b) and the function-call schema for search/clarify both
-    # assume Ollama's /api/chat tool semantics. Using the engine returned
-    # by get_engine() here is a foot-gun — discovery can pick any
-    # OpenAI-compatible engine registered on the same port as our own
-    # API server. research_router.py hardcodes OllamaEngine() for the
-    # same reason; mirror that here so CLI and HTTP behave identically.
-    engine = OllamaEngine()
+    # Research mode uses the engine the caller resolved (``get_engine``), so
+    # the CLI and the HTTP research endpoint share the same configured engine.
+    if engine is None:
+        resolved = get_engine(config or UltronConfig())
+        if resolved is None:
+            console.print(
+                "[red bold]No inference engine available.[/red bold] "
+                "Start the engine named in [engine] or run [bold]ultron doctor[/bold]."
+            )
+            return
+        _key, engine = resolved
 
     chunk_count = store._conn.execute(
         "SELECT COUNT(*) FROM knowledge_chunks"
@@ -121,15 +124,14 @@ def _run_research(
         chunk_count,
     )
 
-    embedder = OllamaEmbedder()
-    embedder_available = embedder.is_available()
-    logger.debug("research: embedder available=%s", embedder_available)
-    if not embedder_available:
+    embedder = default_embedder()
+    logger.debug("research: embedder available=%s", embedder is not None)
+    if embedder is None:
         console.print(
-            "[yellow]Ollama embedder unavailable — falling back to BM25-only "
-            "retrieval. Run `ollama pull nomic-embed-text` for hybrid scoring.[/yellow]"
+            "[yellow]Embedding endpoint unavailable — falling back to BM25-only "
+            "retrieval. Set ULTRON_EMBED_BASE_URL / ULTRON_EMBED_MODEL for hybrid "
+            "scoring.[/yellow]"
         )
-        embedder = None
 
     planner_model = _resolve_research_model(model_name, config)
     logger.debug("research: planner_model=%s", planner_model)
@@ -245,7 +247,7 @@ def _run_research(
         src_word = "source" if len(cited) == 1 else "sources"
         # Report the model and engine that actually served the query rather
         # than hardcoding: planner_model is the resolved model passed to the
-        # agent, and engine_id is the backend's own identifier ("ollama").
+        # agent, and engine_id is the backend's own identifier ("vllm").
         engine_label = getattr(engine, "engine_id", type(engine).__name__)
         trace.print()
         trace.print(
@@ -937,13 +939,12 @@ def ask(
         console.print(
             "[red bold]No inference engine available.[/red bold]\n\n"
             "Make sure an engine is running:\n"
-            "  [cyan]ollama serve[/cyan]          — start Ollama\n"
-            "  [cyan]vllm serve <model>[/cyan]    — start vLLM\n"
-            "  [cyan]llama-server -m <gguf>[/cyan] — start llama.cpp\n\n"
+            "  [cyan]vllm serve <model>[/cyan]    — start vLLM (port 8000)\n"
+            "  [cyan]llama-server -m <gguf>[/cyan] — start llama.cpp (port 8080)\n"
+            "  [cyan]lms server start[/cyan]      — start LM Studio (port 1234)\n\n"
             "Or set OPENAI_API_KEY / ANTHROPIC_API_KEY for cloud inference.\n\n"
             "[dim]To use a remote engine:[/dim]\n"
-            "  [cyan]ultron config set engine.ollama.host http://<remote-ip>:11434[/cyan]\n"
-            "  [dim]or[/dim] [cyan]export OLLAMA_HOST=http://<remote-ip>:11434[/cyan]"
+            "  [cyan]ultron config set engine.vllm.host http://<remote-ip>:8000[/cyan]"
         )
         sys.exit(1)
 
@@ -1163,8 +1164,8 @@ def ask(
         console.print(
             f"[yellow]Privacy warning:[/yellow] sending {len(image_b64)} "
             f"image(s) to a non-local engine ('{engine_name}'). The image will "
-            "leave this machine. Use a local engine (e.g. ollama) to keep "
-            "vision on-device."
+            "leave this machine. Use a local engine (e.g. vllm, llamacpp) to "
+            "keep vision on-device."
         )
     messages = [Message(role=Role.USER, content=query_text)]
 
@@ -1196,7 +1197,7 @@ def ask(
 
     # Vision: attach images to the final user message *after* any context
     # injection (which may rebuild the list). messages_to_dicts() forwards
-    # the "images" field to Ollama's /api/chat.
+    # the "images" field to vision-capable OpenAI-compatible engines.
     if image_b64:
         for _m in reversed(messages):
             if _m.role == Role.USER:

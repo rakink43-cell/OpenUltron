@@ -6,10 +6,14 @@ from typing import List, Tuple
 _CREDENTIAL_PATTERNS: List[Tuple[str, re.Pattern[str]]] = [
     ("api_key", re.compile(r"sk-[a-zA-Z0-9_-]{20,}")),
     ("aws_key", re.compile(r"AKIA[0-9A-Z]{16}")),
-    ("github_token", re.compile(r"ghp_[a-zA-Z0-9]{36}")),
-    ("github_token", re.compile(r"gho_[a-zA-Z0-9]{36}")),
-    ("slack_token", re.compile(r"xoxb-[0-9A-Za-z\-]+")),
+    ("github_token", re.compile(r"gh[pousr]_[a-zA-Z0-9]{36}")),
+    ("github_token", re.compile(r"github_pat_[a-zA-Z0-9_]{20,}")),
+    ("slack_token", re.compile(r"xox[bpors]-[0-9A-Za-z\-]+")),
+    ("google_key", re.compile(r"AIza[0-9A-Za-z_-]{20,}")),
     ("bearer_token", re.compile(r"Bearer\s+[a-zA-Z0-9_\-.]{20,}")),
+    # ``?key=...`` / ``&key=...`` query parameters (e.g. a Google endpoint URL
+    # echoed in a client exception) must never be printed verbatim.
+    ("query_key", re.compile(r"([?&]key=)[^&\s'\"]+", re.IGNORECASE)),
 ]
 
 
@@ -21,7 +25,10 @@ class CredentialStripper:
 
     def strip(self, text: str) -> str:
         for label, pattern in self._patterns:
-            text = pattern.sub(f"[REDACTED:{label}]", text)
+            if label == "query_key":
+                text = pattern.sub(rf"\1[REDACTED:{label}]", text)
+            else:
+                text = pattern.sub(f"[REDACTED:{label}]", text)
         return text
 
 

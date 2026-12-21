@@ -23,7 +23,7 @@ reports with citations.
 - Python 3.10 or later
 - Ultron installed (`uv sync --extra dev` from the repo root)
 - An inference engine running. Either:
-  - **Ollama** (local): `ollama serve` and `ollama pull qwen3:8b`
+  - **llama.cpp** (local): start `llama-server` on port 8080
   - **Cloud API** (remote): set the appropriate key in `.env` and use
     `--engine cloud`
 
@@ -53,7 +53,7 @@ python examples/deep_research/research.py "climate policy trends" \
 | Flag           | Default    | Description                              |
 |----------------|------------|------------------------------------------|
 | `--model`      | `qwen3:8b` | Model identifier passed to the engine   |
-| `--engine`     | `ollama`   | Engine backend (ollama, cloud, vllm ...) |
+| `--engine`     | `llamacpp` | Engine backend (llamacpp, cloud, vllm ...) |
 | `--max-turns`  | `15`       | Maximum orchestrator loop iterations     |
 | `--output`     | (none)     | File path to save the final report       |
 

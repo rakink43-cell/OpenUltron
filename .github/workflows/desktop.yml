@@ -83,17 +83,14 @@ jobs:
           uv run ultron --version
           uv run pytest tests/hardware/test_hardware_profiles.py tests/core/test_utils.py -q
 
-      - name: Download ARM64 Ollama and stage test bundle
+      - name: Stage ARM64 test bundle config
         shell: bash
         run: |
-          frontend/src-tauri/scripts/download-ollama.sh aarch64-pc-windows-msvc
           node <<'NODE'
           const { writeFileSync } = require('node:fs');
           writeFileSync('frontend/src-tauri/tauri.arm64-test.conf.json', JSON.stringify({
             bundle: {
               targets: ['nsis'],
-              externalBin: ['binaries/ollama'],
-              resources: { 'binaries/ollama-runtime-aarch64-pc-windows-msvc/': './' },
             },
           }));
           NODE
@@ -106,11 +103,7 @@ jobs:
         shell: bash
         run: |
           node frontend/src-tauri/scripts/verify-arm64-pe.mjs \
-            frontend/src-tauri/target/aarch64-pc-windows-msvc/release/openjarvis-desktop.exe \
-            frontend/src-tauri/binaries/ollama-aarch64-pc-windows-msvc.exe \
-            frontend/src-tauri/binaries/ollama-runtime-aarch64-pc-windows-msvc/lib/ollama/llama-server.exe
-          frontend/src-tauri/binaries/ollama-aarch64-pc-windows-msvc.exe --version
-          frontend/src-tauri/binaries/ollama-runtime-aarch64-pc-windows-msvc/lib/ollama/llama-server.exe --version
+            frontend/src-tauri/target/aarch64-pc-windows-msvc/release/openjarvis-desktop.exe
 
       - name: Upload ARM64 test installer
         uses: actions/upload-artifact@v7
@@ -267,8 +260,8 @@ jobs:
       # Validate Apple credentials BEFORE the expensive work. Notarization is
       # the very last thing `tauri-action` does, so a bad credential or a
       # lapsed account agreement previously surfaced ~10 minutes in — after the
-      # Rust toolchain, npm install, two Ollama sidecar downloads and a
-      # universal cargo build — as a single opaque line:
+      # Rust toolchain, npm install and a universal cargo build — as a
+      # single opaque line:
       #
       #   failed to bundle project: failed codesign application: failed to
       #   notarize app: Error: HTTP status code: 403. ...
@@ -402,33 +395,6 @@ jobs:
         working-directory: frontend
         run: npm ci
 
-      - name: Download Ollama sidecar
-        shell: bash
-        env:
-          OLLAMA_TARGET: ${{ matrix.target }}
-        run: |
-          cd frontend/src-tauri/scripts && chmod +x download-ollama.sh
-          if [[ "${{ matrix.platform }}" == "macos-15" ]]; then
-            # Tauri builds each architecture first, then bundles the universal
-            # app. Ollama's darwin archive already contains both slices, so
-            # download it once and supply all three names Tauri looks for.
-            ./download-ollama.sh universal-apple-darwin
-            BINARIES_DIR="../binaries"
-            UNIVERSAL="$BINARIES_DIR/ollama-universal-apple-darwin"
-            for arch in aarch64 x86_64; do
-              cp "$UNIVERSAL" "$BINARIES_DIR/ollama-${arch}-apple-darwin"
-            done
-            for target in universal-apple-darwin aarch64-apple-darwin x86_64-apple-darwin; do
-              binary="$BINARIES_DIR/ollama-$target"
-              if [[ ! -s "$binary" || ! -x "$binary" ]] || ! lipo "$binary" -verify_arch arm64 x86_64; then
-                echo "::error::Missing or invalid macOS Ollama sidecar: $binary"
-                exit 1
-              fi
-            done
-          else
-            ./download-ollama.sh "$OLLAMA_TARGET"
-          fi
-
       - name: Determine release info
         id: release-info
         shell: bash
@@ -506,7 +472,6 @@ jobs:
         shell: bash
         env:
           TAURI_VERSION: ${{ steps.release-info.outputs.tauri_version }}
-          OLLAMA_TARGET: ${{ matrix.target }}
         run: |
           # The CLI and tauri-action both read --config. An environment-only
           # TAURI_CONFIG override leaves the action's version at tauri.conf.json.
@@ -520,12 +485,8 @@ jobs:
             version: process.env.TAURI_VERSION,
             bundle: {
               createUpdaterArtifacts: true,
-              externalBin: ['binaries/ollama'],
             },
           };
-          if (process.env.OLLAMA_TARGET === 'aarch64-pc-windows-msvc') {
-            config.bundle.resources = { 'binaries/ollama-runtime-aarch64-pc-windows-msvc/': './' };
-          }
           writeFileSync('frontend/src-tauri/tauri.release.conf.json', JSON.stringify(config));
           NODE
 
@@ -619,9 +580,7 @@ jobs:
         shell: bash
         run: |
           node frontend/src-tauri/scripts/verify-arm64-pe.mjs \
-            frontend/src-tauri/target/aarch64-pc-windows-msvc/release/openjarvis-desktop.exe \
-            frontend/src-tauri/binaries/ollama-aarch64-pc-windows-msvc.exe \
-            frontend/src-tauri/binaries/ollama-runtime-aarch64-pc-windows-msvc/lib/ollama/llama-server.exe
+            frontend/src-tauri/target/aarch64-pc-windows-msvc/release/openjarvis-desktop.exe
 
   verify-release:
     needs: [build-and-release]

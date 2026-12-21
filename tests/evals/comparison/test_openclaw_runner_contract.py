@@ -57,7 +57,7 @@ def test_openclaw_runner_parses_real_agent_json_shape(tmp_path: Path) -> None:
             "--model",
             "qwen3:0.6b",
             "--base-url",
-            "http://127.0.0.1:11434/v1",
+            "http://127.0.0.1:8080/v1",
             "--api-key",
             "ollama",
             "--output-json",

@@ -18,12 +18,6 @@
     "shell:allow-stdin-write",
     "shell:allow-kill",
     "shell:allow-open",
-    "dialog:allow-open",
-    {
-      "identifier": "shell:allow-execute",
-      "allow": [
-        { "name": "binaries/ollama", "sidecar": true, "args": true }
-      ]
-    }
+    "dialog:allow-open"
   ]
 }

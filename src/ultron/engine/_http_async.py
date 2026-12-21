@@ -1,6 +1,6 @@
 """Shared async-HTTP plumbing for engines that stream over httpx.
 
-Home of the pieces the OpenAI-compat and Ollama engines were each hand-rolling:
+Home of the pieces the OpenAI-compat engines were hand-rolling:
 the async-client factory (with the configured timeout applied), a cached
 long-lived client so consecutive streams reuse pooled connections instead of
 paying a fresh TCP/TLS handshake per turn, the transport-error set that maps to
@@ -56,7 +56,7 @@ class AsyncHTTPEngineMixin:
     _async_transport: httpx.AsyncBaseTransport | None
 
     # Set True by engines whose upstream reports context-window overflows in
-    # 400 bodies (OpenAI-compat servers). Ollama has no such signal.
+    # 400 bodies (OpenAI-compat servers); others have no such signal.
     _stream_400_signals_context_length: bool = False
 
     # Lazily-created shared client (and the loop it belongs to). Class-level

@@ -15,7 +15,7 @@ from ultron.cli._analytics_consent import apply_analytics_choice
 from ultron.cli._banner import print_banner
 from ultron.cli._bootstrap import detect_cloud_keys
 from ultron.cli._presets import preset_search_paths, resolve_preset
-from ultron.cli.model import find_model_spec, hf_download, ollama_pull
+from ultron.cli.model import find_model_spec, hf_download
 from ultron.cli.scan_cmd import PrivacyScanner
 from ultron.core.config import (
     DEFAULT_CONFIG_DIR,
@@ -31,7 +31,6 @@ from ultron.core.config import (
 
 # Engines supported by ``ultron init --engine``.
 _SUPPORTED_ENGINES = [
-    "ollama",
     "vllm",
     "sglang",
     "llamacpp",
@@ -47,7 +46,6 @@ def _detect_running_engines() -> list[str]:
     import httpx
 
     _PROBES: dict[str, str] = {
-        "ollama": "http://localhost:11434/api/tags",
         "vllm": "http://localhost:8000/v1/models",
         "sglang": "http://localhost:30000/v1/models",
         "llamacpp": "http://localhost:8080/v1/models",
@@ -69,23 +67,7 @@ def _detect_running_engines() -> list[str]:
 
 def _next_steps_text(engine: str, model: str = "") -> str:
     """Return engine-specific next-steps guidance after init."""
-    pull_model = model or "qwen3.5:2b"
     steps: dict[str, str] = {
-        "ollama": (
-            "Next steps:\n"
-            "\n"
-            "  1. Install and start Ollama:\n"
-            "     curl -fsSL https://ollama.com/install.sh | sh\n"
-            "     ollama serve\n"
-            "\n"
-            f"  2. Pull a model:\n"
-            f"     ollama pull {pull_model}\n"
-            "\n"
-            "  3. Try it out:\n"
-            '     ultron ask "Hello"\n'
-            "\n"
-            "  Run `ultron doctor` to verify your setup."
-        ),
         "vllm": (
             "Next steps:\n"
             "\n"
@@ -175,7 +157,7 @@ def _next_steps_text(engine: str, model: str = "") -> str:
             "  Run `ultron doctor` to verify your setup."
         ),
     }
-    return steps.get(engine, steps["ollama"])
+    return steps.get(engine, steps["llamacpp"])
 
 
 def _quick_privacy_check(console: Console) -> None:
@@ -197,12 +179,7 @@ def _quick_privacy_check(console: Console) -> None:
 
 def _do_download(engine: str, model: str, spec, console: Console) -> None:
     """Dispatch model download based on engine type."""
-    import os
-
-    if engine == "ollama":
-        host = os.environ.get("OLLAMA_HOST", "http://localhost:11434").rstrip("/")
-        ollama_pull(host, model, console)
-    elif engine == "llamacpp":
+    if engine == "llamacpp":
         repo = spec.metadata.get("hf_repo", "")
         gguf = spec.metadata.get("gguf_file", "")
         if repo and gguf:
@@ -265,7 +242,7 @@ def _do_download(engine: str, model: str, spec, console: Console) -> None:
 @click.option(
     "--host",
     default=None,
-    help="Remote engine host URL (e.g. http://192.168.1.50:11434).",
+    help="Remote engine host URL (e.g. http://192.168.1.50:8080).",
 )
 @click.option(
     "--digest",

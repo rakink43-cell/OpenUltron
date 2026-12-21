@@ -12,11 +12,10 @@ cd OpenUltron
 uv sync --extra dev
 ```
 
-### 2. Start a local LLM via Ollama
+### 2. Start a local LLM via llama.cpp
 
 ```bash
-# Install Ollama: https://ollama.com
-ollama pull qwen3.5:9b    # or any model you prefer
+llama-server -m /path/to/model.gguf --port 8080
 ```
 
 ### 3. Configure the digest
@@ -25,7 +24,7 @@ Edit `~/.openjarvis/config.toml`:
 
 ```toml
 [engine]
-default = "ollama"
+default = "llamacpp"
 
 [intelligence]
 default_model = "qwen3.5:9b"

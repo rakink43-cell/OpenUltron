@@ -58,7 +58,7 @@ pub struct PyGuardrailsEngine {
 #[pymethods]
 impl PyGuardrailsEngine {
     #[new]
-    #[pyo3(signature = (engine_key="ollama", host="http://localhost:11434", mode="warn", scan_input=true, scan_output=true))]
+    #[pyo3(signature = (engine_key="llamacpp", host="http://localhost:8080", mode="warn", scan_input=true, scan_output=true))]
     fn new(
         engine_key: &str,
         host: &str,

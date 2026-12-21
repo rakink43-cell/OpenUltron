@@ -38,7 +38,7 @@ describe('chat engine telemetry', () => {
       { choices: [{ delta: { content: 'local answer' } }] },
       {
         choices: [{ delta: {}, finish_reason: 'stop' }],
-        telemetry: { engine: 'ollama' },
+        telemetry: { engine: 'llamacpp' },
       },
     ];
     let routedEngine: string | undefined;
@@ -52,7 +52,7 @@ describe('chat engine telemetry', () => {
         serverEngine: 'multi',
         selectedModel: 'qwen3:8b',
       }),
-    ).toBe('ollama');
+    ).toBe('llamacpp');
   });
 
   it('falls back to server info, then the legacy model heuristic', () => {
@@ -63,6 +63,6 @@ describe('chat engine telemetry', () => {
       }),
     ).toBe('nim');
     expect(resolveChatEngine({ selectedModel: 'gpt-5' })).toBe('cloud');
-    expect(resolveChatEngine({ selectedModel: 'qwen3:8b' })).toBe('ollama');
+    expect(resolveChatEngine({ selectedModel: 'qwen3:8b' })).toBe('local');
   });
 });

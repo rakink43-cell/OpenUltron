@@ -3,7 +3,7 @@
 A small, self-contained planner-executor loop:
 
 * the planner is supplied by the caller (the web endpoint resolves it from
-  config, falling back to ``gemma4:31b`` on Ollama for legacy installs),
+  config, falling back to ``DEFAULT_PLANNER_MODEL`` for legacy installs),
 * the only tool it can call is :meth:`HybridSearch.search`,
 * it gets up to ``max_iterations`` tool calls,
 * tool results are trimmed before re-entering the context window, and
@@ -458,14 +458,14 @@ class ResearchAgent:
     ----------
     engine:
         An ``InferenceEngine`` that supports OpenAI-style ``tools`` in
-        ``generate`` (Ollama with a tool-capable model).
+        ``generate`` (an OpenAI-compatible engine with a tool-capable model).
     search:
         The HybridSearch instance the planner can call.
     model:
         Planner model tag (default ``gemma4:31b``).
     max_iterations:
         Hard ceiling on tool calls before the loop is forced into synthesis.
-    temperature, max_tokens, num_ctx:
+    temperature, max_tokens:
         Generation parameters passed through to ``engine.generate``.
     on_event:
         Optional callback fired at loop milestones so callers (e.g. the SSE
@@ -488,7 +488,6 @@ class ResearchAgent:
         max_iterations: int = 5,
         temperature: float = 0.3,
         max_tokens: int = 1500,
-        num_ctx: int = 16384,
         clarify_handler: Optional[Callable[[str], str]] = None,
         on_event: Optional[Callable[[Dict[str, Any]], None]] = None,
         available_sources: Optional[List[str]] = None,
@@ -499,7 +498,6 @@ class ResearchAgent:
         self._max_iterations = int(max_iterations)
         self._temperature = float(temperature)
         self._max_tokens = int(max_tokens)
-        self._num_ctx = int(num_ctx)
         self._clarify_handler = clarify_handler or _default_clarify_handler
         self._on_event = on_event
         # Explicit list wins; otherwise we'll discover sources from the
@@ -664,7 +662,6 @@ class ResearchAgent:
                 model=self._model,
                 temperature=self._temperature,
                 max_tokens=self._max_tokens,
-                num_ctx=self._num_ctx,
                 tools=tools_arg,
             )
             for k in total_usage:
@@ -851,7 +848,6 @@ class ResearchAgent:
             model=self._model,
             temperature=self._temperature,
             max_tokens=self._max_tokens,
-            num_ctx=self._num_ctx,
             tools=None,
         )
         for k in total_usage:

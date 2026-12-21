@@ -1,7 +1,7 @@
 """ABC for inference engine backends.
 
 Adapted from IPW's ``InferenceClient`` at ``src/ipw/clients/base.py``.
-Phase 1 will provide concrete implementations (vLLM, Ollama, etc.).
+Phase 1 will provide concrete implementations (vLLM, llama.cpp, etc.).
 """
 
 from __future__ import annotations

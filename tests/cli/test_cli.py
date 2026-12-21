@@ -131,7 +131,7 @@ class TestCLI:
             mock.patch("ultron.cli.init_cmd.PrivacyScanner"),
         ):
             result = CliRunner().invoke(
-                cli, ["init", "--engine", "ollama", "--no-download"]
+                cli, ["init", "--engine", "llamacpp", "--no-download"]
             )
         assert result.exit_code == 0
         assert config_path.exists()

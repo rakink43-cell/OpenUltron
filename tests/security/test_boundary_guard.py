@@ -166,10 +166,10 @@ class TestEngineTagging:
 
         assert LiteLLMEngine.is_cloud is True
 
-    def test_ollama_engine_is_local(self) -> None:
-        from ultron.engine.ollama import OllamaEngine
+    def test_llamacpp_engine_is_local(self) -> None:
+        from ultron.engine.openai_compat_engines import LlamaCppEngine
 
-        assert OllamaEngine.is_cloud is False
+        assert LlamaCppEngine.is_cloud is False
 
 
 class TestToolTagging:

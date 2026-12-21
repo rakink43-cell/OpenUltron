@@ -702,7 +702,7 @@ mod tests {
             active_parameter_count_b: None,
             quantization: Quantization::GgufQ4,
             min_vram_gb: 5.0,
-            supported_engines: vec!["ollama".into()],
+            supported_engines: vec!["llamacpp".into()],
             provider: "".into(),
             requires_api_key: false,
             metadata: HashMap::new(),

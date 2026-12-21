@@ -29,7 +29,7 @@ If it isn't there, that's your answer. Create it:
 
 ```toml
 [engine]
-default = "ollama"
+default = "llamacpp"
 
 [intelligence]
 default_model = "qwen3.5:9b"

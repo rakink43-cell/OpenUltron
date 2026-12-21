@@ -259,7 +259,7 @@ pub fn recommend_engine(hw: &HardwareInfo) -> String {
             if datacenter.iter().any(|kw| gpu.name.contains(kw)) {
                 "vllm".into()
             } else {
-                "ollama".into()
+                "llamacpp".into()
             }
         }
         "amd" => "vllm".into(),
@@ -302,7 +302,7 @@ mod tests {
             }),
             ..HardwareInfo::default()
         };
-        assert_eq!(recommend_engine(&hw), "ollama");
+        assert_eq!(recommend_engine(&hw), "llamacpp");
     }
 
     #[test]

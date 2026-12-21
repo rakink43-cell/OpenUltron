@@ -2,9 +2,6 @@
 
 from __future__ import annotations
 
-import os
-import shutil
-import subprocess
 from pathlib import Path
 
 import pytest
@@ -142,28 +139,6 @@ def test_marker_names_are_case_insensitive_safe_and_bounded(write_model_marker) 
     markers = [write_model_marker(model, "ready") for model in ids]
     assert len({marker.name.casefold() for marker in markers}) == len(ids)
     assert all(len(marker.stem) == 64 for marker in markers)
-    assert _bg_state.get_status().models == dict.fromkeys(ids, "ready")
-
-
-@pytest.mark.skipif(os.name == "nt" or not shutil.which("bash"), reason="Bash writer")
-def test_bash_writer_and_python_reader_share_the_marker_protocol(
-    tmp_openjarvis_home: Path, monkeypatch
-) -> None:
-    root = Path(__file__).resolve().parents[2]
-    stubs = root / "tests" / "install" / "bash" / "stubs"
-    assert os.access(stubs / "ollama", os.X_OK)
-    monkeypatch.setenv("OPENJARVIS_HOME", str(tmp_openjarvis_home))
-    monkeypatch.setenv("PATH", str(stubs) + os.pathsep + os.environ["PATH"])
-    monkeypatch.setenv("OLLAMA_STUB_EXIT", "0")
-    ids = ("aaG", "aaa", "hf.co/team/" + "long-model-" * 30 + ":tag")
-
-    for model in ids:
-        subprocess.run(
-            ["bash", str(root / "scripts" / "install" / "pull-model.sh"), model],
-            check=True,
-            timeout=10,
-        )
-
     assert _bg_state.get_status().models == dict.fromkeys(ids, "ready")
 
 

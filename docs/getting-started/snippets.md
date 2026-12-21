@@ -73,7 +73,7 @@ Run with: `ultron compose run research_assistant "quantum computing advances"`
 ## API Server (1 command)
 
 ```bash
-ultron serve --port 8000 --engine ollama --model qwen3:8b
+ultron serve --port 8000 --engine llamacpp --model qwen3:8b
 ```
 
 Any OpenAI-compatible client works against this endpoint.

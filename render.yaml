@@ -20,7 +20,7 @@ services:
     autoDeploy: true
     envVars:
       # Force the cloud engine path. The free Render plan has no GPU and the
-      # bundled local backends (Ollama/vLLM) cannot run here. The command above
+      # bundled local backends (llama.cpp/vLLM) cannot run here. The command above
       # selects the OpenAI-backed cloud engine and a model it can serve.
 
       # Keep Render's expected public port aligned with the fixed Docker

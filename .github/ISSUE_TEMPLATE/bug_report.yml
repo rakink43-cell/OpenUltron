@@ -75,7 +75,6 @@ body:
       label: Engine
       description: Which inference engine are you using?
       options:
-        - Ollama
         - vLLM
         - llama.cpp
         - SGLang

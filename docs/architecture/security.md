@@ -38,7 +38,7 @@ The redaction step in REDACT mode applies each scanner's `redact()` method in se
 
 ## GuardrailsEngine Wrapper Pattern
 
-`GuardrailsEngine` implements the full `InferenceEngine` ABC and delegates every call to a wrapped engine instance. This means any engine — `OllamaEngine`, `VLLMEngine`, `LlamaCppEngine` — can be made security-aware without modifying the engine itself.
+`GuardrailsEngine` implements the full `InferenceEngine` ABC and delegates every call to a wrapped engine instance. This means any engine — `OpenAICompatEngine`, `CloudEngine`, `LiteLLMEngine` — can be made security-aware without modifying the engine itself.
 
 ```mermaid
 classDiagram
@@ -49,7 +49,7 @@ classDiagram
         +list_models() list
         +health() bool
     }
-    class OllamaEngine {
+    class OpenAICompatEngine {
         +generate(...)
         +stream(...)
     }
@@ -62,7 +62,7 @@ classDiagram
         +list_models() list
         +health() bool
     }
-    InferenceEngine <|-- OllamaEngine
+    InferenceEngine <|-- OpenAICompatEngine
     InferenceEngine <|-- GuardrailsEngine
     GuardrailsEngine o-- InferenceEngine : wraps
 ```

@@ -120,7 +120,7 @@ ultron init --digest
 This guide walks through the core workflows of Ultron: the browser app, CLI, Python SDK, agents with tools, memory, benchmarks, and the API server.
 
 !!! info "Prerequisites"
-    Make sure you have [installed Ultron](installation.md) and have at least one inference backend running (e.g., `ollama serve`).
+    Make sure you have [installed Ultron](installation.md) and have at least one inference backend running (e.g., `llama-server`) or a cloud API key.
 
 ## Browser App
 
@@ -227,7 +227,7 @@ Ultron will auto-detect a running engine, select a model using the configured ro
 | Option | Description | Example |
 |--------|-------------|---------|
 | `-m`, `--model` | Override model selection | `ultron ask -m qwen3:8b "Hello"` |
-| `-e`, `--engine` | Force a specific engine | `ultron ask -e ollama "Hello"` |
+| `-e`, `--engine` | Force a specific engine | `ultron ask -e llamacpp "Hello"` |
 | `-t`, `--temperature` | Sampling temperature (default: 0.7) | `ultron ask -t 0.2 "Hello"` |
 | `--max-tokens` | Max tokens to generate (default: 1024) | `ultron ask --max-tokens 2048 "Hello"` |
 | `--json` | Output raw JSON result | `ultron ask --json "Hello"` |
@@ -270,7 +270,7 @@ j = Ultron()
 j = Ultron(model="qwen3:8b")
 
 # Override the engine
-j = Ultron(engine_key="ollama")
+j = Ultron(engine_key="llamacpp")
 
 # Use a custom config file
 j = Ultron(config_path="/path/to/config.toml")
@@ -427,11 +427,14 @@ This produces a table showing each model, its engine, parameter count, context l
 ultron model info qwen3:8b
 ```
 
-### Pull a Model (Ollama)
+### Download a Model
 
 ```bash
 ultron model pull qwen3:8b
 ```
+
+For `llamacpp` this downloads the catalog's GGUF from Hugging Face; start your
+server with it afterwards.
 
 ### SDK Model Listing
 
@@ -470,13 +473,13 @@ The benchmarking framework measures inference latency and throughput against you
     ultron bench run -n 20 --json
 
     # Specific model and engine, write to file
-    ultron bench run -m qwen3:8b -e ollama -o results.jsonl
+    ultron bench run -m qwen3:8b -e llamacpp -o results.jsonl
     ```
 
 Example output:
 
 ```
-Running 2 benchmark(s) on ollama/qwen3:8b (10 samples)...
+Running 2 benchmark(s) on llamacpp/qwen3:8b (10 samples)...
 
 latency (10 samples, 0 errors)
   mean_ms: 245.3200
@@ -509,7 +512,7 @@ ultron serve --port 8000
 With custom options:
 
 ```bash
-ultron serve --host 0.0.0.0 --port 8000 --engine ollama --model qwen3:8b --agent orchestrator
+ultron serve --host 0.0.0.0 --port 8000 --engine llamacpp --model qwen3:8b --agent orchestrator
 ```
 
 ### API Endpoints
@@ -587,7 +590,7 @@ for r in results:
     print(f"  [{r['score']:.3f}] {r['source']}")
 
 # 3. Ask a question (memory context is injected automatically)
-answer = j.ask("How do I configure the Ollama engine host?")
+answer = j.ask("How do I configure the llama.cpp engine host?")
 print(f"\nAnswer: {answer}")
 
 # 4. Use an agent with tools

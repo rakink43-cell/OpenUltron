@@ -67,7 +67,7 @@ uv run pytest tests/ -v
 
 ```bash
 uv run pytest tests/core/test_registry.py -v
-uv run pytest tests/engine/test_ollama.py -v
+uv run pytest tests/engine/test_openai_compat.py -v
 uv run pytest tests/memory/test_sqlite.py -v
 ```
 
@@ -99,7 +99,7 @@ gracefully if the requirement is not met.
 
 | Marker | Description | Example |
 |---|---|---|
-| `live` | Requires a running inference engine (Ollama, vLLM, etc.) | `@pytest.mark.live` |
+| `live` | Requires a running inference engine (vLLM, llama.cpp, etc.) | `@pytest.mark.live` |
 | `cloud` | Requires cloud API keys (`OPENAI_API_KEY`, etc.) | `@pytest.mark.cloud` |
 | `nvidia` | Requires an NVIDIA GPU | `@pytest.mark.nvidia` |
 | `amd` | Requires an AMD GPU with ROCm | `@pytest.mark.amd` |
@@ -192,7 +192,7 @@ src/ultron/
         _base.py                # EngineConnectionError, messages_to_dicts
         _discovery.py           # discover_engines, discover_models, get_engine
         _openai_compat.py       # OpenAI-compatible wrapper
-        ollama.py               # OllamaEngine
+        openai_compat_engines.py  # OpenAI-compatible engines (llama.cpp, vLLM, SGLang, ...)
         openai_compat_engines.py   # Data-driven registration (vLLM, SGLang, llama.cpp, MLX, LM Studio)
         cloud.py                # CloudEngine (OpenAI/Anthropic/Google)
 
@@ -300,7 +300,7 @@ Available registries:
 | Registry | Stores | Key examples |
 |---|---|---|
 | `ModelRegistry` | `ModelSpec` objects | `"qwen3:8b"`, `"llama3.1:70b"` |
-| `EngineRegistry` | `InferenceEngine` classes | `"ollama"`, `"vllm"`, `"llamacpp"` |
+| `EngineRegistry` | `InferenceEngine` classes | `"llamacpp"`, `"vllm"`, `"sglang"` |
 | `MemoryRegistry` | `MemoryBackend` classes | `"sqlite"`, `"faiss"`, `"bm25"` |
 | `AgentRegistry` | `BaseAgent` classes | `"simple"`, `"orchestrator"` |
 | `ToolRegistry` | `BaseTool` classes | `"calculator"`, `"think"`, `"retrieval"` |

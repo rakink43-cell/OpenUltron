@@ -12,7 +12,7 @@ from ultron.evals.core.backend import InferenceBackend
 class UltronDirectBackend(InferenceBackend):
     """Direct engine inference via SystemBuilder.
 
-    Works for both local models (Ollama, vLLM, etc.) and cloud models
+    Works for both local models (vLLM, llama.cpp, etc.) and cloud models
     (OpenAI, Anthropic, Google) via the CloudEngine.
     """
 

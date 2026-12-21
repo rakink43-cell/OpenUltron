@@ -174,7 +174,7 @@ This config evaluates **6 cloud models** (Claude Opus 4.6, Claude Haiku 4.5, Gem
 uv run ultron eval run --config src/ultron/evals/configs/use_case_v2_local.toml
 ```
 
-This config evaluates **5 local models** via Ollama (Qwen3.5 122B-A10B, GPT-OSS 120B, GLM4, Qwen3.5 35B-A3B, GLM-4.7-Flash) against the same 5 benchmarks, producing a 5x5 = 25-run matrix. Uses 2 workers (suitable for single-GPU setups). Results are written to `results/use-cases-v2-local/`.
+This config evaluates **5 local models** via llama.cpp (Qwen3.5 122B-A10B, GPT-OSS 120B, GLM4, Qwen3.5 35B-A3B, GLM-4.7-Flash) against the same 5 benchmarks, producing a 5x5 = 25-run matrix. Uses 2 workers (suitable for single-GPU setups). Results are written to `results/use-cases-v2-local/`.
 
 !!! tip "Customizing use-case evals"
     Copy one of the `use_case_v2_*.toml` configs and modify the `[[models]]` entries to evaluate your own models. The five use-case benchmarks use synthetic datasets (no HuggingFace download required) and run quickly with 30 samples each.
@@ -187,7 +187,7 @@ Every evaluation run routes model calls through one of four backends:
 
 | Backend | Key | Description |
 |---------|-----|-------------|
-| **ultron-direct** | `ultron-direct` | Engine-level inference via `SystemBuilder`. Works for local (Ollama, vLLM, llama.cpp) and cloud models. |
+| **ultron-direct** | `ultron-direct` | Engine-level inference via `SystemBuilder`. Works for local (vLLM, llama.cpp, MLX) and cloud models. |
 | **ultron-agent** | `ultron-agent` | Agent-level inference with tool calling. Uses `UltronSystem.ask()` with the specified agent and tools. |
 | **hermes** | `hermes` | Real Hermes Agent (Nous Research) via subprocess. Requires `--base-url` and `--api-key`. |
 | **openclaw** | `openclaw` | Real OpenClaw via Node subprocess. Requires `--base-url` and `--api-key`. |
@@ -263,7 +263,7 @@ uv run ultron eval run -b wildchat -m qwen3:8b --temperature 0.7 -n 100
 | `--base-url` | | str | — | OpenAI-compatible endpoint URL (env: `ULTRON_BACKEND_BASE_URL`) |
 | `--api-key` | | str | — | API key for the endpoint (env: `ULTRON_BACKEND_API_KEY`) |
 | `--agent` | | str | — | Agent name for `ultron-agent` backend (e.g., `orchestrator`) |
-| `--engine` | `-e` | str | auto | Engine key (`ollama`, `vllm`, `cloud`, ...) |
+| `--engine` | `-e` | str | auto | Engine key (`llamacpp`, `vllm`, `cloud`, ...) |
 | `--tools` | | str | `""` | Comma-separated tool names (e.g., `calculator,file_read`) |
 | `--telemetry/--no-telemetry` | | flag | off | Enable telemetry collection during eval |
 | `--gpu-metrics/--no-gpu-metrics` | | flag | off | Enable GPU metric polling |
@@ -425,7 +425,7 @@ seed = 42
 
 [[models]]
 name = "qwen3:8b"
-engine = "ollama"
+engine = "llamacpp"
 temperature = 0.3    # overrides [defaults] for this model
 max_tokens = 4096
 
@@ -515,7 +515,7 @@ seed = 42
 
 [[models]]
 name = "qwen3:8b"
-engine = "ollama"
+engine = "llamacpp"
 temperature = 0.3
 max_tokens = 4096
 
@@ -596,7 +596,7 @@ One block per model. The `name` field is required.
 | Field | Type | Default | Description |
 |-------|------|---------|-------------|
 | `name` | str | required | Model identifier (e.g., `"qwen3:8b"`, `"gpt-5-mini"`) |
-| `engine` | str | `None` | Engine key to use (`"ollama"`, `"vllm"`, `"cloud"`, ...) |
+| `engine` | str | `None` | Engine key to use (`"llamacpp"`, `"vllm"`, `"cloud"`, ...) |
 | `provider` | str | `None` | Provider override for cloud models (e.g., `"openai"`) |
 | `temperature` | float | `None` | Override `[defaults].temperature` for this model |
 | `max_tokens` | int | `None` | Override `[defaults].max_tokens` for this model |
@@ -797,7 +797,7 @@ uv run python -m ultron.evals run -b supergpqa -m qwen3:8b -w 8 -n 500
 ```
 
 !!! warning "Worker count and engine load"
-    Higher worker counts increase throughput only if the inference engine can handle concurrent requests. Local Ollama instances typically handle 1-2 concurrent requests. Cloud APIs (OpenAI, Anthropic) can handle higher concurrency. Set `-w` based on your engine's actual parallelism.
+    Higher worker counts increase throughput only if the inference engine can handle concurrent requests. A single local llama.cpp server typically handles 1-2 concurrent requests. Cloud APIs (OpenAI, Anthropic) can handle higher concurrency. Set `-w` based on your engine's actual parallelism.
 
 ---
 

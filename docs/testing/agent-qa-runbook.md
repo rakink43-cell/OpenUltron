@@ -6,7 +6,7 @@ Manual testing scenarios for persistent agents in the CLI and desktop app.
 
 | Prerequisite | Command / Check |
 |---|---|
-| Ollama running with model | `ollama list` shows `qwen3:8b` |
+| Inference server running with model | `ultron model list` shows `qwen3:8b` |
 | Ultron initialized | `uv run ultron doctor` all green |
 | Rust extension built | `uv run maturin develop -m rust/crates/ultron-python/Cargo.toml` |
 | Desktop app running | `uv run ultron serve` + `cd frontend && npm run dev` |
@@ -29,7 +29,7 @@ Manual testing scenarios for persistent agents in the CLI and desktop app.
 | 6 | Pause/resume | `ultron agents pause <id>`, verify skipped, `ultron agents resume <id>`, verify fires | Status toggles correctly | [ ] |
 | 7 | Daemon scheduling | `ultron agents daemon` with interval agent (60s) | 3+ ticks fire on schedule, memory accumulates | [ ] |
 | 8 | Budget exhaustion | Set max_cost=0.001, run until exceeded | Status becomes budget_exceeded | [ ] |
-| 9 | Error recovery | Kill Ollama mid-tick, then `ultron agents recover <id>` | Error -> recover -> idle with checkpoint | [ ] |
+| 9 | Error recovery | Kill the inference server mid-tick, then `ultron agents recover <id>` | Error -> recover -> idle with checkpoint | [ ] |
 | 10 | Channel binding | `ultron agents bind <id> --slack #test`, run tick | Agent sends to Slack | [ ] |
 | 11 | Multi-agent | Launch 3 agents, different intervals, run daemon | All fire independently | [ ] |
 | 12 | Template tools | Create from each template, `ultron agents info <id>` | All curated default tools listed | [ ] |
@@ -47,7 +47,7 @@ Manual testing scenarios for persistent agents in the CLI and desktop app.
 | 7 | Memory inspection | Run 3+ ticks -> Memory tab | Summary memory reflects agent's accumulated knowledge | [ ] |
 | 8 | Trace inspection | Run tick -> Logs tab | Trace steps visible with tool calls and results | [ ] |
 | 9 | Learning | Enable trace-driven learning -> Learning tab -> trigger | Learning log entries appear | [ ] |
-| 10 | Error + recovery | Stop Ollama -> run agent -> verify error badge -> click Recover | Error state shown, recovery resets to idle | [ ] |
+| 10 | Error + recovery | Stop the inference server -> run agent -> verify error badge -> click Recover | Error state shown, recovery resets to idle | [ ] |
 
 ## Channel-Specific QA Matrix
 

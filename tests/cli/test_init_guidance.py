@@ -44,21 +44,17 @@ class TestInitShowsNextSteps:
         assert "[intelligence]" in result.output
 
 
-class TestNextStepsOllama:
-    def test_next_steps_ollama(self) -> None:
-        text = _next_steps_text("ollama")
-        assert "ollama serve" in text
-        assert "ollama pull" in text
+class TestNextStepsUnknownEngine:
+    def test_unknown_engine_falls_back_to_llamacpp_guidance(self) -> None:
+        text = _next_steps_text("unknown-engine")
+        assert "llama-server" in text
         assert "ultron ask" in text
         assert "ultron doctor" in text
+        assert "ollama" not in text.lower()
 
-    def test_next_steps_ollama_with_model(self) -> None:
-        text = _next_steps_text("ollama", "qwen3.5:27b")
-        assert "ollama pull qwen3.5:27b" in text
-
-    def test_next_steps_ollama_default_model(self) -> None:
+    def test_removed_ollama_engine_does_not_appear(self) -> None:
         text = _next_steps_text("ollama")
-        assert "ollama pull qwen3.5:2b" in text
+        assert "ollama" not in text.lower()
 
 
 class TestNextStepsVllm:
@@ -98,7 +94,7 @@ class TestMinimalConfig:
             mock.patch("ultron.cli.init_cmd.DEFAULT_CONFIG_PATH", config_path),
             mock.patch("ultron.cli.init_cmd.PrivacyScanner"),
         ):
-            result = CliRunner().invoke(cli, ["init", "--engine", "ollama", _NO_DL])
+            result = CliRunner().invoke(cli, ["init", "--engine", "vllm", _NO_DL])
         assert result.exit_code == 0
         content = config_path.read_text()
         # Minimal config should be short
@@ -118,12 +114,12 @@ class TestMinimalConfig:
         ):
             result = CliRunner().invoke(
                 cli,
-                ["init", "--full", "--engine", "ollama", _NO_DL],
+                ["init", "--full", "--engine", "vllm", _NO_DL],
             )
         assert result.exit_code == 0
         content = config_path.read_text()
         # Full config should have many sections
-        assert "[engine.ollama]" in content
+        assert "[engine.vllm]" in content
         assert "[server]" in content
         assert "[security]" in content
 
@@ -135,11 +131,12 @@ class TestInitDownloadPrompt:
         with (
             mock.patch("ultron.cli.init_cmd.DEFAULT_CONFIG_DIR", config_dir),
             mock.patch("ultron.cli.init_cmd.DEFAULT_CONFIG_PATH", config_path),
+            mock.patch(
+                "ultron.cli.init_cmd.recommend_model", return_value="qwen3.5:2b"
+            ),
             mock.patch("ultron.cli.init_cmd.PrivacyScanner"),
         ):
-            result = CliRunner().invoke(
-                cli, ["init", "--engine", "ollama"], input="n\n"
-            )
+            result = CliRunner().invoke(cli, ["init", "--engine", "vllm"], input="n\n")
         assert result.exit_code == 0
         assert "Download" in result.output
         assert "now?" in result.output
@@ -152,7 +149,7 @@ class TestInitDownloadPrompt:
             mock.patch("ultron.cli.init_cmd.DEFAULT_CONFIG_PATH", config_path),
             mock.patch("ultron.cli.init_cmd.PrivacyScanner"),
         ):
-            result = CliRunner().invoke(cli, ["init", "--engine", "ollama", _NO_DL])
+            result = CliRunner().invoke(cli, ["init", "--engine", "vllm", _NO_DL])
         assert result.exit_code == 0
         assert "Download" not in result.output
 
@@ -189,30 +186,15 @@ class TestNextStepsExoNexa:
 
 
 class TestInitDownloadDispatch:
-    def test_init_ollama_download_calls_ollama_pull(self, tmp_path: Path) -> None:
-        config_dir = tmp_path / ".openjarvis"
-        config_path = config_dir / "config.toml"
-        with (
-            mock.patch("ultron.cli.init_cmd.DEFAULT_CONFIG_DIR", config_dir),
-            mock.patch("ultron.cli.init_cmd.DEFAULT_CONFIG_PATH", config_path),
-            mock.patch(
-                "ultron.cli.init_cmd.ollama_pull",
-                return_value=True,
-            ) as mock_pull,
-            mock.patch("ultron.cli.init_cmd.PrivacyScanner"),
-        ):
-            result = CliRunner().invoke(
-                cli, ["init", "--engine", "ollama"], input="y\n"
-            )
-        assert result.exit_code == 0
-        mock_pull.assert_called_once()
-
     def test_init_vllm_shows_auto_download_message(self, tmp_path: Path) -> None:
         config_dir = tmp_path / ".openjarvis"
         config_path = config_dir / "config.toml"
         with (
             mock.patch("ultron.cli.init_cmd.DEFAULT_CONFIG_DIR", config_dir),
             mock.patch("ultron.cli.init_cmd.DEFAULT_CONFIG_PATH", config_path),
+            mock.patch(
+                "ultron.cli.init_cmd.recommend_model", return_value="qwen3.5:2b"
+            ),
             mock.patch("ultron.cli.init_cmd.PrivacyScanner"),
         ):
             result = CliRunner().invoke(cli, ["init", "--engine", "vllm"], input="y\n")

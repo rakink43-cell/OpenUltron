@@ -15,11 +15,10 @@ ultron init --preset scheduled-monitor --force
 
 This writes a pre-configured `~/.openjarvis/config.toml` for the operative agent with scheduling support.
 
-### 2. Start a local LLM via Ollama
+### 2. Start a local LLM via llama.cpp
 
 ```bash
-# Install Ollama: https://ollama.com
-ollama pull qwen3.5:9b
+llama-server -m /path/to/model.gguf --port 8080
 ```
 
 ### 3. Index your data
@@ -106,7 +105,7 @@ The preset writes this to `~/.openjarvis/config.toml`:
 
 ```toml
 [engine]
-default = "ollama"
+default = "llamacpp"
 
 [intelligence]
 default_model = "qwen3.5:9b"
@@ -192,7 +191,7 @@ The operative agent differs from other agents in that it maintains state across 
 
 **"Scheduler not running"** -- Start the scheduler daemon with `ultron scheduler start`. It must be running for scheduled tasks to execute.
 
-**Task doesn't run on time** -- Check that Ollama is running (`ollama serve`). The scheduler triggers the agent, but the agent needs an inference engine. Verify the schedule with `ultron scheduler status <task-id>`.
+**Task doesn't run on time** -- Check that your inference server is running. The scheduler triggers the agent, but the agent needs an inference engine. Verify the schedule with `ultron scheduler status <task-id>`.
 
 **Agent produces inconsistent results** -- Keep `temperature` at `0.3` or lower for scheduled tasks. Higher temperatures introduce randomness that compounds across runs.
 

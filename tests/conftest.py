@@ -249,18 +249,6 @@ def hardware_cpu_only() -> HardwareInfo:
 
 
 @pytest.fixture
-def has_ollama() -> bool:
-    """Check if Ollama is running locally."""
-    try:
-        import httpx
-
-        resp = httpx.get("http://localhost:11434/api/tags", timeout=2.0)
-        return resp.status_code == 200
-    except Exception:
-        return False
-
-
-@pytest.fixture
 def has_vllm() -> bool:
     """Check if vLLM is running locally."""
     try:

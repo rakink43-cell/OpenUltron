@@ -211,7 +211,8 @@ class Ultron:
         if resolved is None:
             raise RuntimeError(
                 "No inference engine available. "
-                "Make sure an engine is running (e.g. ollama serve)."
+                "Make sure an engine is running (e.g. `vllm serve` or "
+                "`llama-server`)."
             )
         self._resolved_engine_key, engine = resolved
 

@@ -460,7 +460,7 @@ The `OpenCodeAgent` delegates coding tasks to [opencode](https://opencode.ai), t
 
 **How it works:**
 
-1. Derives an OpenAI-compatible base URL from the `engine` (e.g. Ollama/vLLM/llama.cpp at `<host>/v1`) and writes an `opencode.json` in the workspace registering it as an `@ai-sdk/openai-compatible` provider (`openjarvis/<model>`).
+1. Derives an OpenAI-compatible base URL from the `engine` (e.g. vLLM/llama.cpp at `<host>/v1`) and writes an `opencode.json` in the workspace registering it as an `@ai-sdk/openai-compatible` provider (`openjarvis/<model>`).
 2. Spawns a headless `opencode serve` (loopback, random port) and waits for `/global/health`.
 3. Creates a session (`POST /session`) and sends the task (`POST /session/{id}/message`) with `model={providerID, modelID}` and the selected `agent` (`build` or `plan`).
 4. Parses the returned message `parts` — text parts → `content`, tool parts → `tool_results` — into an `AgentResult`.
@@ -495,7 +495,7 @@ ultron ask --agent opencode "Refactor the parser to use a state machine"
 ```
 
 !!! tip "Pass-through providers"
-    If the `engine` has no derivable base URL, pass `model` as `provider/model` (e.g. `ollama/llama3`) and opencode resolves it from its own configuration — no `opencode.json` is written.
+    If the `engine` has no derivable base URL, pass `model` as `provider/model` (e.g. `llamacpp/qwen3`) and opencode resolves it from its own configuration — no `opencode.json` is written.
 
 !!! warning "Model capability matters"
     opencode's agentic loop (planning + correct tool calls + multi-step

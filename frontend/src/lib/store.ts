@@ -486,8 +486,8 @@ export const useAppStore = create<AppState>((set, get) => {
 
     setModels: (models: ModelInfo[]) =>
       set((state) => {
-        // Ollama returns embed-only models (e.g. nomic-embed-text) in the
-        // same list as chat models. Auto-picking models[0] selected the
+        // Inference backends can return embed-only models (e.g.
+        // nomic-embed-text) in the same list as chat models. Auto-picking models[0] selected the
         // embedder and every chat failed with HTTP 400 "does not support
         // chat". Prefer a real chat model for selection / fallback.
         const chatModels = models.filter((m) => !isEmbedOnlyModel(m.id));

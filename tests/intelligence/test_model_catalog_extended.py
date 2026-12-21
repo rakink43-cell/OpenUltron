@@ -49,7 +49,7 @@ class TestLocalModelSpecs:
     def test_gpt_oss_120b_engines(self) -> None:
         spec = _get_spec("gpt-oss:120b")
         assert "vllm" in spec.supported_engines
-        assert "ollama" in spec.supported_engines
+        assert "ollama" not in spec.supported_engines
 
     def test_gpt_oss_120b_architecture(self) -> None:
         spec = _get_spec("gpt-oss:120b")
@@ -69,7 +69,7 @@ class TestLocalModelSpecs:
 
     def test_qwen3_8b_engines(self) -> None:
         spec = _get_spec("qwen3:8b")
-        for e in ("vllm", "ollama", "llamacpp", "sglang"):
+        for e in ("vllm", "llamacpp", "sglang"):
             assert e in spec.supported_engines
 
     def test_qwen3_8b_architecture(self) -> None:
@@ -208,7 +208,7 @@ class TestQwen35ModelSpecs:
         spec = _get_spec("qwen3.5:2b")
         assert spec.context_length == 131072
         assert spec.provider == "alibaba"
-        for e in ("ollama", "vllm", "llamacpp", "sglang"):
+        for e in ("vllm", "llamacpp", "sglang"):
             assert e in spec.supported_engines
 
     def test_qwen35_9b(self) -> None:
@@ -232,7 +232,7 @@ class TestQwen35ModelSpecs:
         assert spec.parameter_count_b == 397.0
         assert spec.active_parameter_count_b == 17.0
         assert spec.min_vram_gb == 220.0
-        assert "ollama" not in spec.supported_engines
+        assert "llamacpp" not in spec.supported_engines
         assert "vllm" in spec.supported_engines
 
 
@@ -245,7 +245,7 @@ class TestIBMGraniteModelSpecs:
         assert spec.context_length == 128000
         assert spec.provider == "ibm"
         assert spec.metadata["architecture"] == "dense"
-        assert "ollama" in spec.supported_engines
+        assert "llamacpp" in spec.supported_engines
         assert "vllm" in spec.supported_engines
 
     def test_granite40_micro(self) -> None:

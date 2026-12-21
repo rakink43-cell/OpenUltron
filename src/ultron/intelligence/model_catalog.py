@@ -16,7 +16,7 @@ BUILTIN_MODELS: List[ModelSpec] = [
         name="Qwen3 0.6B",
         parameter_count_b=0.6,
         context_length=40960,
-        supported_engines=("ollama", "vllm", "llamacpp", "sglang", "mlx", "lemonade"),
+        supported_engines=("vllm", "llamacpp", "sglang", "mlx", "lemonade"),
         provider="alibaba",
         metadata={
             "architecture": "dense",
@@ -28,7 +28,7 @@ BUILTIN_MODELS: List[ModelSpec] = [
         name="Qwen3 1.7B",
         parameter_count_b=1.7,
         context_length=40960,
-        supported_engines=("ollama", "vllm", "llamacpp", "sglang", "mlx", "lemonade"),
+        supported_engines=("vllm", "llamacpp", "sglang", "mlx", "lemonade"),
         provider="alibaba",
         metadata={
             "architecture": "dense",
@@ -40,7 +40,7 @@ BUILTIN_MODELS: List[ModelSpec] = [
         name="Qwen3 4B",
         parameter_count_b=4.0,
         context_length=262144,
-        supported_engines=("ollama", "vllm", "llamacpp", "sglang", "mlx", "lemonade"),
+        supported_engines=("vllm", "llamacpp", "sglang", "mlx", "lemonade"),
         provider="alibaba",
         metadata={
             "architecture": "dense",
@@ -52,7 +52,7 @@ BUILTIN_MODELS: List[ModelSpec] = [
         name="Qwen3 8B",
         parameter_count_b=8.2,
         context_length=32768,
-        supported_engines=("vllm", "ollama", "llamacpp", "sglang", "mlx", "lemonade"),
+        supported_engines=("vllm", "llamacpp", "sglang", "mlx", "lemonade"),
         provider="alibaba",
         metadata={
             "architecture": "dense",
@@ -64,7 +64,7 @@ BUILTIN_MODELS: List[ModelSpec] = [
         name="Qwen3 14B",
         parameter_count_b=14.0,
         context_length=40960,
-        supported_engines=("ollama", "vllm", "llamacpp", "sglang", "lemonade"),
+        supported_engines=("vllm", "llamacpp", "sglang", "lemonade"),
         provider="alibaba",
         metadata={
             "architecture": "dense",
@@ -77,7 +77,7 @@ BUILTIN_MODELS: List[ModelSpec] = [
         parameter_count_b=30.0,
         context_length=262144,
         min_vram_gb=18.0,
-        supported_engines=("ollama", "vllm", "sglang"),
+        supported_engines=("vllm", "sglang"),
         provider="alibaba",
         metadata={
             "architecture": "dense",
@@ -90,7 +90,7 @@ BUILTIN_MODELS: List[ModelSpec] = [
         parameter_count_b=32.0,
         context_length=32768,
         min_vram_gb=20.0,
-        supported_engines=("ollama", "vllm"),
+        supported_engines=("vllm",),
         provider="alibaba",
         metadata={
             "architecture": "dense",
@@ -105,7 +105,7 @@ BUILTIN_MODELS: List[ModelSpec] = [
         name="Qwen3.5 0.8B",
         parameter_count_b=0.8,
         context_length=131072,
-        supported_engines=("ollama", "vllm", "llamacpp", "sglang", "mlx"),
+        supported_engines=("vllm", "llamacpp", "sglang", "mlx"),
         provider="alibaba",
         metadata={
             "architecture": "dense",
@@ -118,7 +118,7 @@ BUILTIN_MODELS: List[ModelSpec] = [
         name="Qwen3.5 2B",
         parameter_count_b=2.0,
         context_length=131072,
-        supported_engines=("ollama", "vllm", "llamacpp", "sglang", "mlx"),
+        supported_engines=("vllm", "llamacpp", "sglang", "mlx"),
         provider="alibaba",
         metadata={
             "architecture": "dense",
@@ -131,7 +131,7 @@ BUILTIN_MODELS: List[ModelSpec] = [
         name="Qwen3.5 9B",
         parameter_count_b=9.0,
         context_length=131072,
-        supported_engines=("ollama", "vllm", "llamacpp", "sglang", "mlx"),
+        supported_engines=("vllm", "llamacpp", "sglang", "mlx"),
         provider="alibaba",
         metadata={
             "architecture": "dense",
@@ -146,7 +146,7 @@ BUILTIN_MODELS: List[ModelSpec] = [
         parameter_count_b=27.0,
         context_length=131072,
         min_vram_gb=16.0,
-        supported_engines=("ollama", "vllm", "llamacpp", "sglang", "mlx"),
+        supported_engines=("vllm", "llamacpp", "sglang", "mlx"),
         provider="alibaba",
         metadata={
             "architecture": "dense",
@@ -161,7 +161,7 @@ BUILTIN_MODELS: List[ModelSpec] = [
         parameter_count_b=35.0,
         active_parameter_count_b=3.0,
         context_length=131072,
-        supported_engines=("ollama", "vllm", "sglang"),
+        supported_engines=("vllm", "sglang"),
         provider="alibaba",
         metadata={
             "architecture": "moe",
@@ -175,7 +175,7 @@ BUILTIN_MODELS: List[ModelSpec] = [
         active_parameter_count_b=10.0,
         context_length=131072,
         min_vram_gb=70.0,
-        supported_engines=("ollama", "vllm", "sglang"),
+        supported_engines=("vllm", "sglang"),
         provider="alibaba",
         metadata={
             "architecture": "moe",
@@ -202,7 +202,7 @@ BUILTIN_MODELS: List[ModelSpec] = [
         parameter_count_b=70.0,
         context_length=131072,
         min_vram_gb=40.0,
-        supported_engines=("ollama", "vllm"),
+        supported_engines=("vllm",),
         provider="meta",
         metadata={
             "architecture": "dense",
@@ -214,7 +214,7 @@ BUILTIN_MODELS: List[ModelSpec] = [
         name="Llama 3.2 3B",
         parameter_count_b=3.0,
         context_length=131072,
-        supported_engines=("ollama", "vllm", "llamacpp"),
+        supported_engines=("vllm", "llamacpp"),
         provider="meta",
         metadata={
             "architecture": "dense",
@@ -226,7 +226,7 @@ BUILTIN_MODELS: List[ModelSpec] = [
         name="DeepSeek Coder V2 16B",
         parameter_count_b=16.0,
         context_length=131072,
-        supported_engines=("ollama", "vllm"),
+        supported_engines=("vllm",),
         provider="deepseek",
         metadata={
             "architecture": "dense",
@@ -238,7 +238,7 @@ BUILTIN_MODELS: List[ModelSpec] = [
         name="Mistral 7B",
         parameter_count_b=7.0,
         context_length=32768,
-        supported_engines=("ollama", "vllm", "llamacpp"),
+        supported_engines=("vllm", "llamacpp"),
         provider="mistral",
         metadata={
             "architecture": "dense",
@@ -255,7 +255,7 @@ BUILTIN_MODELS: List[ModelSpec] = [
         active_parameter_count_b=5.1,
         context_length=131072,
         min_vram_gb=12.0,
-        supported_engines=("vllm", "ollama"),
+        supported_engines=("vllm",),
         provider="open-source",
         metadata={
             "architecture": "moe",
@@ -299,7 +299,7 @@ BUILTIN_MODELS: List[ModelSpec] = [
         parameter_count_b=4.0,
         context_length=262144,
         min_vram_gb=3.0,
-        supported_engines=("ollama", "vllm", "sglang", "llamacpp", "mlx"),
+        supported_engines=("vllm", "sglang", "llamacpp", "mlx"),
         provider="alibaba",
         metadata={
             "architecture": "dense",
@@ -315,7 +315,7 @@ BUILTIN_MODELS: List[ModelSpec] = [
         active_parameter_count_b=3.0,
         context_length=262144,
         min_vram_gb=8.0,
-        supported_engines=("ollama", "vllm", "sglang"),
+        supported_engines=("vllm", "sglang"),
         provider="alibaba",
         metadata={
             "architecture": "moe",
@@ -361,7 +361,7 @@ BUILTIN_MODELS: List[ModelSpec] = [
         context_length=262144,
         min_vram_gb=6.0,
         quantization=Quantization.GGUF,
-        supported_engines=("ollama", "llamacpp"),
+        supported_engines=("llamacpp",),
         provider="unsloth",
         metadata={
             "architecture": "moe",
@@ -377,7 +377,7 @@ BUILTIN_MODELS: List[ModelSpec] = [
         context_length=262144,
         min_vram_gb=16.0,
         quantization=Quantization.GGUF,
-        supported_engines=("ollama", "llamacpp"),
+        supported_engines=("llamacpp",),
         provider="unsloth",
         metadata={
             "architecture": "moe",
@@ -393,7 +393,7 @@ BUILTIN_MODELS: List[ModelSpec] = [
         context_length=262144,
         min_vram_gb=40.0,
         quantization=Quantization.GGUF,
-        supported_engines=("ollama", "llamacpp"),
+        supported_engines=("llamacpp",),
         provider="unsloth",
         metadata={
             "architecture": "moe",
@@ -408,7 +408,7 @@ BUILTIN_MODELS: List[ModelSpec] = [
         context_length=131072,
         min_vram_gb=12.0,
         quantization=Quantization.GGUF,
-        supported_engines=("ollama", "llamacpp"),
+        supported_engines=("llamacpp",),
         provider="unsloth",
         metadata={
             "architecture": "dense",
@@ -424,7 +424,7 @@ BUILTIN_MODELS: List[ModelSpec] = [
         context_length=131072,
         min_vram_gb=6.0,
         quantization=Quantization.GGUF,
-        supported_engines=("ollama", "llamacpp"),
+        supported_engines=("llamacpp",),
         provider="unsloth",
         metadata={
             "architecture": "moe",
@@ -439,7 +439,7 @@ BUILTIN_MODELS: List[ModelSpec] = [
         context_length=131072,
         min_vram_gb=12.0,
         quantization=Quantization.GGUF,
-        supported_engines=("ollama", "llamacpp"),
+        supported_engines=("llamacpp",),
         provider="unsloth",
         metadata={
             "architecture": "moe",
@@ -454,7 +454,7 @@ BUILTIN_MODELS: List[ModelSpec] = [
         context_length=131072,
         min_vram_gb=30.0,
         quantization=Quantization.GGUF,
-        supported_engines=("ollama", "llamacpp"),
+        supported_engines=("llamacpp",),
         provider="unsloth",
         metadata={
             "architecture": "moe",
@@ -470,7 +470,7 @@ BUILTIN_MODELS: List[ModelSpec] = [
         context_length=131072,
         min_vram_gb=40.0,
         quantization=Quantization.GGUF,
-        supported_engines=("ollama", "llamacpp"),
+        supported_engines=("llamacpp",),
         provider="unsloth",
         metadata={
             "architecture": "moe",
@@ -488,7 +488,7 @@ BUILTIN_MODELS: List[ModelSpec] = [
         context_length=32768,
         min_vram_gb=1.0,
         quantization=Quantization.GGUF,
-        supported_engines=("llamacpp", "ollama"),
+        supported_engines=("llamacpp",),
         provider="liquidai",
         metadata={
             "architecture": "hybrid_ssm_transformer",
@@ -519,7 +519,7 @@ BUILTIN_MODELS: List[ModelSpec] = [
         context_length=32768,
         min_vram_gb=1.0,
         quantization=Quantization.GGUF,
-        supported_engines=("llamacpp", "ollama"),
+        supported_engines=("llamacpp",),
         provider="liquidai",
         metadata={
             "architecture": "hybrid_ssm_transformer",
@@ -607,7 +607,7 @@ BUILTIN_MODELS: List[ModelSpec] = [
         name="Granite 3.3 8B",
         parameter_count_b=8.0,
         context_length=128000,
-        supported_engines=("ollama", "vllm", "llamacpp"),
+        supported_engines=("vllm", "llamacpp"),
         provider="ibm",
         metadata={
             "architecture": "dense",
@@ -620,7 +620,7 @@ BUILTIN_MODELS: List[ModelSpec] = [
         name="Granite 4.0 Micro 3B",
         parameter_count_b=3.0,
         context_length=128000,
-        supported_engines=("ollama", "vllm", "llamacpp"),
+        supported_engines=("vllm", "llamacpp"),
         provider="ibm",
         metadata={
             "architecture": "dense",
@@ -634,7 +634,7 @@ BUILTIN_MODELS: List[ModelSpec] = [
         parameter_count_b=32.0,
         active_parameter_count_b=9.0,
         context_length=128000,
-        supported_engines=("ollama", "vllm"),
+        supported_engines=("vllm",),
         provider="ibm",
         metadata={
             "architecture": "moe",

@@ -393,13 +393,14 @@ class SystemBuilder:
         if resolved is None:
             raise RuntimeError(
                 "No inference engine available. "
-                "Make sure an engine is running (e.g. ollama serve)."
+                "Make sure an engine is running (e.g. `vllm serve` or "
+                "`llama-server`)."
             )
         resolved_key, engine = resolved
         if self._engine_key and resolved_key != self._engine_key:
             # get_engine() falls back to any healthy discovered engine; make
             # the substitution visible when the caller asked for a specific
-            # engine (observed: requested vllm, silently got ollama@11434).
+            # engine (observed: requested one engine, silently got another).
             logger.warning(
                 "Requested engine %r is unavailable; using %r at %s instead",
                 self._engine_key,

@@ -48,7 +48,7 @@ Ultron is that stack. It is a framework for local-first personal AI, built aroun
     ./scripts/quickstart.sh
     ```
 
-    This installs dependencies, starts Ollama + a local model, launches the backend
+    This installs dependencies and launches the backend
     and frontend, and opens `http://localhost:5173` in your browser.
 
     Also see the [PC Voice Assistant & Agent Setup](getting-started/voice-assistant.md) guide for a non-interactive setup path.
@@ -56,7 +56,7 @@ Ultron is that stack. It is a framework for local-first personal AI, built aroun
 === "Desktop App"
 
     The desktop app is a native window for the Ultron UI.
-    The backend (Ollama + inference) runs on your machine — start it first, then open the app.
+    The backend runs on your machine — start it (with an OpenAI-compatible endpoint or cloud key) first, then open the app.
 
     **Step 1.** Start the backend:
 
@@ -120,7 +120,7 @@ Ultron is that stack. It is a framework for local-first personal AI, built aroun
 Ultron is built around five composable layers. Each has a clean interface and can be swapped independently.
 
 1. **Intelligence** — Pick a model, or let Ultron pick one for your hardware. Manages the full catalog of local models across providers.
-2. **Engine** — The inference runtime: [Ollama](https://ollama.com), [vLLM](https://github.com/vllm-project/vllm), [SGLang](https://github.com/sgl-project/sglang), [llama.cpp](https://github.com/ggerganov/llama.cpp), cloud APIs, and more. Auto-detects your hardware and recommends the best fit.
+2. **Engine** — The inference runtime: [vLLM](https://github.com/vllm-project/vllm), [SGLang](https://github.com/sgl-project/sglang), [llama.cpp](https://github.com/ggerganov/llama.cpp), [MLX](https://github.com/ml-explore/mlx), cloud APIs, and more. Auto-detects your hardware and recommends the best fit.
 3. **Agents** — Multi-step reasoning with tool use. Eight built-in agent types from simple chat to orchestrated workflows.
 4. **Tools & Memory** — Web search, calculator, file I/O, code interpreter, retrieval, persistent local state, and any external MCP server.
 5. **Learning** — Your AI gets better over time. Every interaction generates traces that drive automatic improvements to model weights, prompts, and agent behavior.
@@ -135,7 +135,7 @@ Ultron is built around five composable layers. Each has a clean interface and ca
 
     ---
 
-    [Ollama](https://ollama.com), [vLLM](https://github.com/vllm-project/vllm), [SGLang](https://github.com/sgl-project/sglang), [llama.cpp](https://github.com/ggerganov/llama.cpp), [MLX](https://github.com/ml-explore/mlx), [Exo](https://github.com/exo-explore/exo), [LiteLLM](https://github.com/BerriAI/litellm), cloud (OpenAI/Anthropic/Google), and more. Same `InferenceEngine` interface, swap freely.
+    [vLLM](https://github.com/vllm-project/vllm), [SGLang](https://github.com/sgl-project/sglang), [llama.cpp](https://github.com/ggerganov/llama.cpp), [MLX](https://github.com/ml-explore/mlx), [Exo](https://github.com/exo-explore/exo), [LiteLLM](https://github.com/BerriAI/litellm), cloud (OpenAI/Anthropic/Google), and more. Same `InferenceEngine` interface, swap freely.
 
 -   **Automated Workflows**
 
@@ -240,7 +240,6 @@ Read the [blog post](https://openjarvis.stanford.edu/) for the full research mot
   <a href="https://datascience.stanford.edu/marlowe">Stanford Marlowe</a> &bull;
   <a href="https://cloud.google.com/">Google Cloud Platform</a> &bull;
   <a href="https://lambda.ai/">Lambda Labs</a> &bull;
-  <a href="https://ollama.com/">Ollama</a> &bull;
   <a href="https://research.ibm.com/">IBM Research</a> &bull;
   <a href="https://hai.stanford.edu/">Stanford HAI</a>
 </p>

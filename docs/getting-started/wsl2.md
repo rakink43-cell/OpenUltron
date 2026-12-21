@@ -25,7 +25,6 @@ About 3 minutes. Type `ultron` to start.
 
 ## WSL-specific notes
 
-- The installer detects WSL via `/proc/sys/kernel/osrelease` and uses `nohup ollama serve &` instead of systemd to start the Ollama daemon (WSL2 doesn't ship systemd by default).
 - The first time you run `ultron`, the WSL kernel may show a "process running in background" notification — that's the bg-orchestrator detaching. It's expected.
 - Models are stored in WSL's filesystem (`~/.openjarvis/`), not your Windows drive. To free up space later: `ultron-uninstall` removes everything.
 

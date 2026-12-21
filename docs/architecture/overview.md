@@ -23,9 +23,9 @@ Models discovered at runtime from running engines are automatically merged into 
 
 ### Engine
 
-The Engine primitive provides the **inference runtime** — the layer that actually runs language models. All backends implement the `InferenceEngine` ABC with a uniform interface: `generate()`, `stream()`, `list_models()`, and `health()`. Supported backends include Ollama, vLLM, SGLang, llama.cpp, and Cloud (OpenAI, Anthropic, Google).
+The Engine primitive provides the **inference runtime** — the layer that actually runs language models. All backends implement the `InferenceEngine` ABC with a uniform interface: `generate()`, `stream()`, `list_models()`, and `health()`. Supported backends include vLLM, SGLang, llama.cpp, MLX, LM Studio, and Cloud (OpenAI, Anthropic, Google).
 
-Each engine is configured via its own sub-section in `config.toml` (e.g., `[engine.ollama]`, `[engine.vllm]`, `[engine.llamacpp]`). Engine discovery probes all registered backends for health, returning healthy engines sorted with the user's configured default first. The system automatically falls back to any available engine if the preferred one is unavailable.
+Each engine is configured via its own sub-section in `config.toml` (e.g., `[engine.llamacpp]`, `[engine.vllm]`, `[engine.sglang]`). Engine discovery probes all registered backends for health, returning healthy engines sorted with the user's configured default first. The system automatically falls back to any available engine if the preferred one is unavailable.
 
 ### Agentic Logic
 
@@ -56,8 +56,8 @@ All extensible components in Ultron use a **decorator-based registry** for runti
 ```python
 from ultron.core.registry import EngineRegistry
 
-@EngineRegistry.register("ollama")
-class OllamaEngine(InferenceEngine):
+@EngineRegistry.register("llamacpp")
+class OpenAICompatEngine(InferenceEngine):
     ...
 ```
 
@@ -114,7 +114,7 @@ src/ultron/
         _base.py            EngineConnectionError, messages_to_dicts()
         _openai_compat.py   Shared base for OpenAI-compatible engines
         _discovery.py       discover_engines(), discover_models(), get_engine()
-        ollama.py           Ollama backend (native HTTP API)
+        openai_compat_engines.py  OpenAI-compatible backends (llama.cpp, vLLM, SGLang, ...)
         openai_compat_engines.py  Data-driven registration (vLLM, SGLang, llama.cpp, MLX, LM Studio)
         cloud.py            Cloud backend (OpenAI, Anthropic, Google SDKs)
 

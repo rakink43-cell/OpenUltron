@@ -47,7 +47,6 @@ LOCAL_ENGINE_KEYS = {
     "lmstudio",
     "mlx",
     "nexa",
-    "ollama",
     "sglang",
     "uzu",
     "vllm",

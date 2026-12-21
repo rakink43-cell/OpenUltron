@@ -172,7 +172,7 @@ def _resolve_server_model(
     configured server/default model only when the active engine can actually
     serve it; otherwise use ``intelligence.fallback_model`` or the first
     reachable model. This prevents MLX-preferred configs from hiding a healthy
-    Ollama fallback behind an empty/incorrect model map.
+    local fallback behind an empty/incorrect model map.
     """
     if requested_model:
         return requested_model
@@ -370,7 +370,7 @@ def serve(
 
     # If cloud API keys are set, prepare a cloud engine. We build the
     # MultiEngine after local discovery so healthy local fallbacks such as
-    # Ollama stay visible even when the configured preferred engine is MLX.
+    # visible even when the configured preferred engine is MLX.
     cloud_engine = None
     _has_cloud = (
         os.environ.get("OPENAI_API_KEY")
@@ -465,8 +465,8 @@ def serve(
         console.print(
             "[red]No model available on any reachable engine.[/red]\n\n"
             "Start an inference backend and make sure it lists at least one model.\n"
-            "For Ollama: [cyan]ollama serve[/cyan] and "
-            "[cyan]ollama pull qwen3.5:9b[/cyan].\n"
+            "For vLLM: [cyan]vllm serve <model>[/cyan] (port 8000).\n"
+            "For llama.cpp: [cyan]llama-server -m <gguf>[/cyan] (port 8080).\n"
             "For MLX: start the MLX OpenAI-compatible server on the configured host."
         )
         sys.exit(1)

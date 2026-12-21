@@ -20,7 +20,7 @@ This page is a copy-paste tutorial. By the end you will have:
 python examples/ultron/spec_search_quickstart.py
 ```
 
-The script is self-contained (no API key, no Ollama) — it wires up real
+The script is self-contained (no API key, no local engine) — it wires up real
 orchestrator + multi-session loop + composite-reward modules with stub
 teacher/student/judge so you can see one full session and a stagnation
 loop terminate. Production swap-points are commented inline; see

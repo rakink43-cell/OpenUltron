@@ -1,11 +1,12 @@
 """Dense embedding clients for the IngestionPipeline.
 
-A thin HTTP wrapper around a local `Ollama <https://ollama.com>`_ daemon
-running an embedding model (default ``nomic-embed-text``, 768-dim). Embeddings
+A thin HTTP wrapper around the OpenAI-compatible ``/v1/embeddings`` endpoint
+exposed by the local inference engines OpenUltron supports (vLLM, SGLang,
+llama.cpp, LM Studio, MLX) or any hosted OpenAI-compatible provider. Embeddings
 are serialised as float32 ``bytes`` for storage in the ``embedding`` BLOB
 column of ``knowledge_chunks``.
 
-The client degrades gracefully when the daemon is unreachable: ``embed``
+The client degrades gracefully when the endpoint is unreachable: ``embed``
 returns ``None`` and ``is_available()`` reports ``False`` instead of raising,
 so ingestion never fails because a sidecar service is down.
 """
@@ -28,21 +29,27 @@ if TYPE_CHECKING:
 logger = logging.getLogger(__name__)
 
 
-DEFAULT_OLLAMA_HOST = "http://localhost:11434"
-DEFAULT_EMBED_MODEL = "nomic-embed-text"
+DEFAULT_EMBED_BASE_URL = "http://localhost:8000/v1"
+DEFAULT_EMBED_MODEL = "nomic-ai/nomic-embed-text-v1.5"
+EMBED_BASE_URL_ENV = "ULTRON_EMBED_BASE_URL"
+EMBED_MODEL_ENV = "ULTRON_EMBED_MODEL"
+EMBED_API_KEY_ENV = "ULTRON_EMBED_API_KEY"
 
 
-class OllamaEmbedder:
-    """Embed text via a local Ollama daemon.
+class OpenAICompatEmbedder:
+    """Embed text through an OpenAI-compatible ``/embeddings`` endpoint.
 
     Parameters
     ----------
     model:
-        Ollama model tag (e.g. ``nomic-embed-text``, ``mxbai-embed-large``).
-    host:
-        Base URL for the Ollama HTTP API. When ``None`` (default) the
-        ``OLLAMA_HOST`` environment variable is used, then
-        ``http://localhost:11434`` -- the same precedence as ``OllamaEngine``.
+        Embedding model ID served by the endpoint. Defaults to
+        ``ULTRON_EMBED_MODEL`` and then ``nomic-ai/nomic-embed-text-v1.5``.
+    base_url:
+        Base URL including the API version prefix (e.g.
+        ``http://localhost:8000/v1``). Defaults to ``ULTRON_EMBED_BASE_URL``
+        and then the configured default engine's host (plus ``/v1``).
+    api_key:
+        Optional bearer token. Defaults to ``ULTRON_EMBED_API_KEY``.
     timeout:
         Per-request timeout in seconds.
     """
@@ -50,14 +57,22 @@ class OllamaEmbedder:
     def __init__(
         self,
         *,
-        model: str = DEFAULT_EMBED_MODEL,
-        host: Optional[str] = None,
+        model: Optional[str] = None,
+        base_url: Optional[str] = None,
+        api_key: Optional[str] = None,
         timeout: float = 30.0,
     ) -> None:
-        self._model = model
-        if host is None:
-            host = os.environ.get("OLLAMA_HOST") or DEFAULT_OLLAMA_HOST
-        self._host = host.rstrip("/")
+        self._model = (
+            model or os.environ.get(EMBED_MODEL_ENV) or DEFAULT_EMBED_MODEL
+        ).strip()
+        resolved_base = base_url or os.environ.get(EMBED_BASE_URL_ENV) or ""
+        if not resolved_base:
+            resolved_base = _configured_engine_base_url() or DEFAULT_EMBED_BASE_URL
+        resolved_base = resolved_base.rstrip("/")
+        if not resolved_base.endswith("/v1"):
+            resolved_base = f"{resolved_base}/v1"
+        self._base_url = resolved_base
+        self._api_key = api_key or os.environ.get(EMBED_API_KEY_ENV, "")
         self._timeout = timeout
         self._dim: Optional[int] = None
 
@@ -66,30 +81,43 @@ class OllamaEmbedder:
     # ------------------------------------------------------------------
 
     @property
+    def base_url(self) -> str:
+        """Resolved OpenAI-compatible base URL (includes ``/v1``)."""
+        return self._base_url
+
+    @property
     def model_version(self) -> str:
         """Stable identifier persisted alongside each embedding row."""
-        return f"ollama:{self._model}"
+        return f"openai-compat:{self._model}"
 
     @property
     def dim(self) -> Optional[int]:
         """Embedding dimensionality, learned after the first successful call."""
         return self._dim
 
+    def _headers(self) -> dict[str, str]:
+        headers = {"Content-Type": "application/json"}
+        if self._api_key:
+            headers["Authorization"] = f"Bearer {self._api_key}"
+        return headers
+
     def is_available(self) -> bool:
-        """Return True iff the daemon answers and the model is installed."""
+        """Return True iff the endpoint answers and lists the model."""
         try:
-            resp = requests.get(f"{self._host}/api/tags", timeout=2.0)
+            resp = requests.get(
+                f"{self._base_url}/models",
+                headers=self._headers(),
+                timeout=2.0,
+            )
             resp.raise_for_status()
         except requests.RequestException:
             return False
 
         try:
-            names = {m.get("name", "") for m in resp.json().get("models", [])}
-        except ValueError:
+            ids = {m.get("id", "") for m in resp.json().get("data", [])}
+        except (ValueError, AttributeError):
             return False
-
-        # Ollama tags include the ":latest" suffix; match either form.
-        return self._model in names or f"{self._model}:latest" in names
+        return self._model in ids
 
     # ------------------------------------------------------------------
     # Embedding
@@ -101,23 +129,24 @@ class OllamaEmbedder:
             return None
         try:
             resp = requests.post(
-                f"{self._host}/api/embeddings",
-                json={"model": self._model, "prompt": text},
+                f"{self._base_url}/embeddings",
+                headers=self._headers(),
+                json={"model": self._model, "input": text},
                 timeout=self._timeout,
             )
             resp.raise_for_status()
             payload = resp.json()
         except requests.RequestException as exc:
-            logger.warning("OllamaEmbedder.embed: request failed (%s)", exc)
+            logger.warning("OpenAICompatEmbedder.embed: request failed (%s)", exc)
             return None
         except ValueError as exc:
-            logger.warning("OllamaEmbedder.embed: bad JSON (%s)", exc)
+            logger.warning("OpenAICompatEmbedder.embed: bad JSON (%s)", exc)
             return None
 
-        vec = payload.get("embedding")
+        vec = _first_embedding(payload)
         if not vec:
             logger.warning(
-                "OllamaEmbedder.embed: empty embedding for %d chars", len(text)
+                "OpenAICompatEmbedder.embed: empty embedding for %d chars", len(text)
             )
             return None
 
@@ -128,7 +157,7 @@ class OllamaEmbedder:
             self._dim = int(arr.shape[0])
         elif arr.shape[0] != self._dim:
             logger.warning(
-                "OllamaEmbedder.embed: dim drift (expected %d, got %d)",
+                "OpenAICompatEmbedder.embed: dim drift (expected %d, got %d)",
                 self._dim,
                 arr.shape[0],
             )
@@ -136,16 +165,43 @@ class OllamaEmbedder:
         return arr.tobytes()
 
     def embed_batch(self, texts: List[str]) -> List[Optional[bytes]]:
-        """Embed a list of strings sequentially.
-
-        Ollama's HTTP API serves one prompt per call; on the same host the
-        round-trip overhead is negligible relative to model inference.
-        """
+        """Embed a list of strings sequentially."""
         return [self.embed(t) for t in texts]
 
 
-def default_embedder() -> Optional[OllamaEmbedder]:
-    """Return an ``OllamaEmbedder`` if the daemon and default model are up.
+def _first_embedding(payload: object) -> Optional[list[float]]:
+    """Extract the first vector from an OpenAI-compatible embeddings response."""
+    if not isinstance(payload, dict):
+        return None
+    data = payload.get("data")
+    if isinstance(data, list) and data:
+        first = data[0]
+        if isinstance(first, dict):
+            vec = first.get("embedding")
+            if isinstance(vec, list):
+                return vec
+    # Some servers answer with a bare ``{"embedding": [...]}`` shape.
+    vec = payload.get("embedding")
+    return vec if isinstance(vec, list) else None
+
+
+def _configured_engine_base_url() -> str:
+    """Best-effort host of the configured default engine, for the embedder."""
+    try:
+        from ultron.core.config import load_config
+
+        config = load_config()
+        engine_key = config.engine.default
+        host = getattr(getattr(config.engine, engine_key, None), "host", "")
+        if host:
+            return str(host)
+    except Exception as exc:  # noqa: BLE001
+        logger.debug("embedder: could not read configured engine host (%s)", exc)
+    return ""
+
+
+def default_embedder() -> Optional[OpenAICompatEmbedder]:
+    """Return an embedder if the configured endpoint and model are up.
 
     Ingestion call sites use this so chunks get embedded whenever an embedder
     is actually reachable, and fall back to lexical-only rows (``None``)
@@ -153,7 +209,7 @@ def default_embedder() -> Optional[OllamaEmbedder]:
     stay in step: if this returns ``None`` at ingest, ``_vector_recall`` finds
     no rows to score either way.
     """
-    embedder = OllamaEmbedder()
+    embedder = OpenAICompatEmbedder()
     return embedder if embedder.is_available() else None
 
 
@@ -163,7 +219,7 @@ def default_embedder() -> Optional[OllamaEmbedder]:
 
 
 def decode_embedding(blob: Optional[bytes], *, dtype=None) -> Optional[np.ndarray]:
-    """Reconstruct a 1-D vector from a BLOB written by ``OllamaEmbedder.embed``.
+    """Reconstruct a 1-D vector from a BLOB written by an embedder.
 
     Returns ``None`` when the input is missing or zero-length so callers can
     treat absent embeddings uniformly. ``dtype`` defaults to ``np.float32``
@@ -178,9 +234,12 @@ def decode_embedding(blob: Optional[bytes], *, dtype=None) -> Optional[np.ndarra
 
 
 __all__ = [
-    "OllamaEmbedder",
+    "DEFAULT_EMBED_BASE_URL",
+    "DEFAULT_EMBED_MODEL",
+    "EMBED_API_KEY_ENV",
+    "EMBED_BASE_URL_ENV",
+    "EMBED_MODEL_ENV",
+    "OpenAICompatEmbedder",
     "decode_embedding",
     "default_embedder",
-    "DEFAULT_EMBED_MODEL",
-    "DEFAULT_OLLAMA_HOST",
 ]

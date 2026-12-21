@@ -545,30 +545,11 @@ class TestModelConvert:
         assert output_dir.is_symlink()
         assert list(target.iterdir()) == []
 
-    def test_convert_ollama_creates_model_from_gguf(
+    def test_convert_ollama_engine_is_rejected(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        """Ollama conversion creates a GGUF-backed model via a Modelfile."""
+        """Ollama was removed from the engines; conversion must fail cleanly."""
         output_dir = tmp_path / "some--repo-ollama"
-        subprocess_calls: list[list[str]] = []
-
-        def fake_convert_gguf(hf_repo, output, quantize, console, config=None):
-            target = Path(output)
-            target.mkdir(parents=True)
-            gguf = target / "some--repo.f16.gguf"
-            gguf.write_bytes(b"gguf")
-            return str(gguf)
-
-        def fake_subprocess_run(args, check=False, **kwargs):
-            subprocess_calls.append(args)
-            modelfile = Path(args[-1])
-            assert modelfile.read_text(encoding="utf-8") == (
-                "FROM ./some--repo.f16.gguf\n"
-            )
-            return subprocess.CompletedProcess(args, 0)
-
-        monkeypatch.setattr(model_module, "_convert_gguf", fake_convert_gguf)
-        monkeypatch.setattr(model_module.subprocess, "run", fake_subprocess_run)
 
         class FakeConfig:
             class Engine:
@@ -580,18 +561,19 @@ class TestModelConvert:
 
         result = CliRunner().invoke(
             model,
-            ["convert", "some/repo", "--engine", "ollama", "--output", str(output_dir)],
+            [
+                "convert",
+                "some/repo",
+                "--engine",
+                "ollama",
+                "--output",
+                str(output_dir),
+            ],
         )
 
-        assert result.exit_code == 0
-        assert subprocess_calls == [
-            ["ollama", "create", "repo", "-f", subprocess_calls[0][-1]]
-        ]
-        assert (output_dir / "some--repo.f16.gguf").read_bytes() == b"gguf"
-        assert (output_dir / "Modelfile").read_text(encoding="utf-8") == (
-            "FROM ./some--repo.f16.gguf\n"
-        )
-        assert "ultron chat --engine ollama --model repo" in result.output
+        assert result.exit_code == 1
+        assert "Unsupported conversion engine" in result.output
+        assert not output_dir.exists()
 
     @pytest.mark.parametrize("engine", ["vllm", "sglang"])
     def test_direct_hf_engines_are_noop(

@@ -179,7 +179,7 @@ def eval_list() -> None:
     "--engine",
     "engine_key",
     default=None,
-    help="Engine key (ollama, vllm, cloud, ...).",
+    help="Engine key (vllm, llamacpp, cloud, ...).",
 )
 @click.option(
     "--tools",

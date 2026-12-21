@@ -18,9 +18,13 @@ The bash and PowerShell installers do the same thing on their respective hosts. 
 curl -fsSL https://codeWithNitish01.github.io/OpenUltron/install.sh | bash
 ```
 
-The installer downloads everything for you — including [uv](https://docs.astral.sh/uv/)
-(the Python package manager), the Python venv, Ollama, and a small starter
-model. **You don't need to install uv or any other prerequisite first.**
+The installer downloads everything it needs — including [uv](https://docs.astral.sh/uv/)
+(the Python package manager) and the Python venv — and writes an initial
+`config.toml` (cloud provider if an API key is in env, otherwise a local
+OpenAI-compatible engine). **You don't need to install uv or any other
+prerequisite first.** Inference runs on whatever OpenAI-compatible server
+you point Ultron at (llama.cpp, vLLM, SGLang, LM Studio, MLX, ...) or on a
+cloud API key.
 
 !!! info "Install URL"
     This script is served straight from the project's own GitHub Pages site,
@@ -44,21 +48,16 @@ cancelled input leaves sharing off. See [Telemetry](../telemetry.md) for details
 | Foreground | Clone Ultron repo | `~/.openjarvis/src/` |
 | Foreground | Create Python 3.11 venv | `~/.openjarvis/.venv/` |
 | Foreground | `uv pip install -e .` (editable install) | venv |
-| Foreground | Install Ollama | system default |
-| Foreground | Start `ollama serve` | systemd-user / launchd / nohup |
-| Foreground | Pull `qwen3.5:2b` (~1.5 GB) | Ollama's model store |
 | Foreground | Write `config.toml` (auto-detected hardware + engine + model) | `~/.openjarvis/config.toml` |
 | Foreground | Symlink `ultron` and `ultron-uninstall` | `~/.local/bin/` |
 | Foreground | Add `~/.local/bin` to PATH if missing (with on-screen notice) | `~/.bashrc` or `~/.zshrc` |
 | Background | Install Rust toolchain via rustup | `~/.cargo/` |
 | Background | Build the maturin extension (memory + security features) | venv |
-| Background | Pull hardware-tier and tier+1 models | Ollama's model store |
 
 ## What the installer does NOT touch
 
 - Your existing Python installations
 - Your `~/.bashrc` / `~/.zshrc` other than appending one PATH line (with on-screen notice)
-- Your existing Ollama models
 - Any other tool or dotfile
 
 ## Idempotent re-runs
@@ -80,7 +79,7 @@ Local-first remains the default when no key is in env. Precedence is OpenRouter 
 
 | Flag | Effect |
 |---|---|
-| `--minimal` | Skip the foreground model pull. First chat will need to wait for the bg pull to finish. |
+| `--minimal` | Accepted for backwards compatibility; no-op. |
 | `--no-bg-orchestrator` | Don't detach the background work pipeline. (Mostly for testing.) |
 | `--force` | Re-run all steps even if `install-state.json` says they're done. |
 | `--analytics` | Consent to installation and runtime usage analytics without prompting. |
@@ -99,7 +98,7 @@ Local-first remains the default when no key is in env. Precedence is OpenRouter 
 ultron-uninstall
 ```
 
-Removes `~/.openjarvis/`, `~/.local/bin/ultron`, and `~/.local/bin/ultron-uninstall`. Leaves Ollama, uv, and the Rust toolchain in place (they may be used by other tools); the script prints removal hints.
+Removes `~/.openjarvis/`, `~/.local/bin/ultron`, and `~/.local/bin/ultron-uninstall`. Leaves uv and the Rust toolchain in place (they may be used by other tools); the script prints removal hints.
 
 ## Updating
 
@@ -136,14 +135,16 @@ Manually retry:
 ~/.openjarvis/.scripts/install-rust.sh && ~/.openjarvis/.scripts/build-extension.sh
 ```
 
-### A bigger model failed to download
+### The inference endpoint is unreachable
 
-Check status and retry:
+Check status:
 
 ```bash
 ultron doctor
-~/.openjarvis/.scripts/pull-model.sh qwen3.5:9b
 ```
+
+Then make sure your OpenAI-compatible server (e.g. `llama-server` or vLLM) is
+running and that `config.toml` points at it, or configure a cloud API key.
 
 ### Behind a corporate proxy
 

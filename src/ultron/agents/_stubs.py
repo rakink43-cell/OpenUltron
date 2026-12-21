@@ -18,7 +18,11 @@ from ultron.core.events import EventBus, EventType
 from ultron.core.types import Conversation, Message, Role, ToolResult
 from ultron.engine._stubs import InferenceEngine
 
-_ALLOWED_ENGINE_OPTION_KEYS = frozenset({"num_ctx", "num_gpu"})
+# No engine-specific tuning keys remain: the removed Ollama engine was the
+# only consumer of ``num_ctx`` / ``num_gpu``. Kept as an (empty) allow-list
+# so stored ``engine_options`` from older sessions can never reach an
+# OpenAI-compatible engine request body.
+_ALLOWED_ENGINE_OPTION_KEYS: frozenset[str] = frozenset()
 
 
 @dataclass(slots=True)

@@ -1,12 +1,11 @@
-# Interactive CLI model and runtime picker (TUI)
+# Interactive CLI model picker (TUI)
 
 Optional terminal UX for `ultron chat` and bare `ultron` on an interactive TTY.
 Upstream previously relied on `default_model` in config or `-m` / `--model` only.
 
 ## Who may find this useful
 
-- Local Ollama users who switch models often and want a numbered list at session start.
-- People tuning context window or GPU layer offload per session without editing config.
+- Local-engine users who switch models often and want a numbered list at session start.
 - Power users who keep presets in `[intelligence]` (`model_chat`, `model_long`, etc.) but
   still want to override interactively sometimes.
 
@@ -19,7 +18,7 @@ skip env vars are set.
 
 On a TTY (unless skipped):
 
-1. Lists models from the active engine (`engine.list_models()` — for Ollama, live `/api/tags`).
+1. Lists models from the active engine (`engine.list_models()`).
 2. User picks by index, exact id, or Enter to fall back to config.
 3. Resolution order after picker: `-m` / `--model` → `model_*` preset → `default_model` → first discovered model.
 4. `-m smart` uses the variant preset (e.g. `model_chat`) like a named default.
@@ -29,21 +28,6 @@ Skip picker:
 - `ULTRON_SKIP_MODEL_PICK=1`
 - `ultron chat` without bare `ultron` (picker only auto-runs on bare `ultron` unless `--pick-model`)
 - `ultron chat --pick-model` forces the list
-
-### Runtime panel (Ollama-focused)
-
-After model selection, optional prompts:
-
-- **num_ctx** — context tokens (capped at 200,000)
-- **num_gpu** — GPU layers (-1 = all, 0 = CPU); only shown for engine `ollama`
-
-Skip panel:
-
-- `ULTRON_SKIP_RUNTIME_PANEL=1`
-- `--skip-runtime-panel`
-- `--num-ctx` / `--num-gpu` (values applied directly, no prompts)
-
-Session summary appears in the chat banner (`Runtime: ctx=…, gpu=…`). In-chat `/runtime` shows current values.
 
 ### Config additions
 
@@ -60,8 +44,7 @@ model_code = ""
 
 - Model ids from TTY/CLI are sanitized (control characters stripped, max length 512).
 - Picker accepts only ids present in the engine list (no free-form path-like strings).
-- Runtime kwargs forwarded to the engine are limited to `num_ctx` and `num_gpu`.
-- Agent `engine_options` are filtered to the same allowlist before `engine.generate()`.
+- Engine options are not forwarded from CLI/TUI; the runtime panel was removed with the legacy local backend.
 
 ## Related commands
 
@@ -69,4 +52,3 @@ model_code = ""
 |---------|------|
 | `ultron model list` | Inspect models without starting chat |
 | `ultron chat -m MODEL` | Skip picker, fixed model |
-| `ultron chat --num-ctx N --num-gpu N` | Skip runtime panel |

@@ -94,33 +94,30 @@ Controls which inference engine is used and how each engine is reached. Engine s
 
 ```toml
 [engine]
-default = "ollama"
+default = "llamacpp"
 
-[engine.ollama]
-host = "http://localhost:11434"
+[engine.llamacpp]
+host = "http://localhost:8080"
+# binary_path = ""
 
 [engine.vllm]
 host = "http://localhost:8000"
 
 [engine.sglang]
 host = "http://localhost:30000"
-
-# [engine.llamacpp]
-# host = "http://localhost:8080"
-# binary_path = ""
 ```
 
 **`[engine]` top-level:**
 
 | Field | Type | Default | Description |
 |-------|------|---------|-------------|
-| `default` | string | Auto-detected | Default engine backend. Registered keys include `ollama`, `vllm`, `sglang`, `llamacpp`, `mlx`, `lmstudio`, `exo`, `nexa`, `uzu`, `apple_fm`, `afm`, `lemonade`, `nim`, `cloud`, `litellm`, and `gemma_cpp`. Optional engines are available only when their dependencies are installed. |
+| `default` | string | Auto-detected | Default engine backend. Registered keys include `vllm`, `sglang`, `llamacpp`, `mlx`, `lmstudio`, `exo`, `nexa`, `uzu`, `apple_fm`, `afm`, `lemonade`, `nim`, `cloud`, `litellm`, and `gemma_cpp`. Optional engines are available only when their dependencies are installed. |
 
-**`[engine.ollama]`:**
+**`[engine.llamacpp]`:**
 
 | Field | Type | Default | Description |
 |-------|------|---------|-------------|
-| `host` | string | `http://localhost:11434` | Base URL for the Ollama API server. |
+| `host` | string | `http://localhost:8080` | Base URL for the llama.cpp server (OpenAI-compatible `/v1` endpoint). |
 
 **`[engine.vllm]`:**
 
@@ -145,7 +142,7 @@ host = "http://localhost:30000"
     If the configured default engine is unreachable, Ultron automatically probes all registered engines and falls back to any healthy one.
 
 !!! note "Backward compatibility"
-    The old flat field names (`ollama_host`, `vllm_host`, `llamacpp_host`, `llamacpp_path`, `sglang_host`) are still accepted as backward-compatible properties. New configurations should use the nested sub-section format.
+    The old flat field names (`vllm_host`, `llamacpp_host`, `llamacpp_path`, `sglang_host`) are still accepted as backward-compatible properties. New configurations should use the nested sub-section format.
 
 ---
 
@@ -210,7 +207,7 @@ This lets you pin a specific model to a specific engine without changing the glo
 
 ```toml
 [engine]
-default = "ollama"
+default = "llamacpp"
 
 [intelligence]
 default_model = "llama3.2:3b"
@@ -744,7 +741,7 @@ graph TD
     D -->|NVIDIA| F{Datacenter GPU?}
     D -->|AMD| G{Datacenter GPU?}
     F -->|Yes: A100, H100, H200, L40, A10, A30| H[vllm]
-    F -->|No: consumer GPU| I[ollama]
+    F -->|No: consumer GPU| I[llamacpp]
     G -->|Yes: MI300, MI325, MI350, MI355| J[vllm]
     G -->|No: consumer GPU| K[lemonade]
 ```
@@ -753,7 +750,7 @@ graph TD
 |----------|--------------------|--------|
 | No GPU | `llamacpp` | Efficient CPU inference with GGUF quantized models |
 | Apple Silicon | `mlx` | Native inference through the MLX framework |
-| NVIDIA consumer GPU (RTX 3090, 4090, etc.) | `ollama` | Simple setup, good performance for single-user |
+| NVIDIA consumer GPU (RTX 3090, 4090, etc.) | `llamacpp` | Simple setup, good performance for single-user |
 | NVIDIA datacenter GPU (A100, H100, H200, L40, A10, A30) | `vllm` | High-throughput batched serving, continuous batching |
 | AMD consumer GPU | `lemonade` | Optimized support for AMD GPUs and Ryzen AI NPUs |
 | AMD datacenter GPU (MI300, MI325, MI350, MI355) | `vllm` | High-throughput serving on supported datacenter accelerators |
@@ -821,8 +818,8 @@ default = "vllm"
 [engine.vllm]
 host = "http://localhost:8000"
 
-[engine.ollama]
-host = "http://localhost:11434"
+[engine.llamacpp]
+host = "http://localhost:8080"
 
 [intelligence]
 default_model = "Qwen/Qwen2.5-72B-Instruct"
@@ -912,10 +909,10 @@ enabled = true
 # Research setup with trace-driven learning active
 
 [engine]
-default = "ollama"
+default = "llamacpp"
 
-[engine.ollama]
-host = "http://localhost:11434"
+[engine.llamacpp]
+host = "http://localhost:8080"
 
 [intelligence]
 default_model = "qwen3:8b"
@@ -971,8 +968,8 @@ If you have an existing `~/.openjarvis/config.toml` from a previous version, her
 
     ```toml
     [engine]
-    default = "ollama"
-    ollama_host = "http://localhost:11434"
+    default = "llamacpp"
+    llamacpp_host = "http://localhost:8080"
     vllm_host = "http://localhost:8000"
     llamacpp_path = "/usr/local/bin/llama-server"
     ```
@@ -981,10 +978,10 @@ If you have an existing `~/.openjarvis/config.toml` from a previous version, her
 
     ```toml
     [engine]
-    default = "ollama"
+    default = "llamacpp"
 
-    [engine.ollama]
-    host = "http://localhost:11434"
+    [engine.llamacpp]
+    host = "http://localhost:8080"
 
     [engine.vllm]
     host = "http://localhost:8000"
@@ -1112,15 +1109,14 @@ from ultron.core.config import (
     IntelligenceConfig,
     UltronConfig,
     LearningConfig,
-    OllamaEngineConfig,
     StorageConfig,
     ToolsConfig,
 )
 
 config = UltronConfig(
     engine=EngineConfig(
-        default="ollama",
-        ollama=OllamaEngineConfig(host="http://my-server:11434"),
+        default="llamacpp",
+        llamacpp=LlamaCppEngineConfig(host="http://localhost:8080"),
     ),
     intelligence=IntelligenceConfig(
         default_model="qwen3:8b",

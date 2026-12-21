@@ -10,7 +10,7 @@ This tutorial walks through `examples/scheduled_ops/` — three scripts that run
 !!! tip "Prerequisites"
     - Python 3.10 or later
     - Ultron installed: `uv sync --extra dev` from the repository root
-    - An inference engine running (Ollama with `qwen3:8b` pulled, or a cloud API key)
+    - An inference engine running (a local llama.cpp server with `qwen3:8b` loaded, or a cloud API key)
     - For full cron expression support, install `croniter`: `uv add croniter`
 
 ## The Three Scripts
@@ -42,7 +42,7 @@ All scripts accept `--model` and `--engine` flags:
 
 ```bash title="Terminal"
 uv run python examples/scheduled_ops/daily_digest.py \
-    --model qwen3:8b --engine ollama --topics "AI,finance"
+    --model qwen3:8b --engine llamacpp --topics "AI,finance"
 ```
 
 ## How the Scheduler Works

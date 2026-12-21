@@ -83,7 +83,7 @@ def _write_png(tmp_path: Path) -> tuple[Path, str]:
 
 
 def test_image_reaches_engine_payload(monkeypatch, tmp_path: Path) -> None:
-    engine = _patch_ask(monkeypatch, tmp_path, engine_name="ollama")
+    engine = _patch_ask(monkeypatch, tmp_path, engine_name="llamacpp")
     img, expected_b64 = _write_png(tmp_path)
 
     result = CliRunner().invoke(
@@ -116,7 +116,7 @@ def test_privacy_warning_for_non_local_engine(monkeypatch, tmp_path: Path) -> No
 
 
 def test_no_privacy_warning_for_local_engine(monkeypatch, tmp_path: Path) -> None:
-    _patch_ask(monkeypatch, tmp_path, engine_name="ollama")
+    _patch_ask(monkeypatch, tmp_path, engine_name="llamacpp")
     img, _ = _write_png(tmp_path)
 
     result = CliRunner().invoke(

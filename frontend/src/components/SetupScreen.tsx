@@ -12,8 +12,8 @@ import { isEmbedOnlyModel } from '../lib/model-capabilities';
 import { InferenceRecoveryButton, InferenceSourceSetup } from './InferenceSourceSetup';
 
 const STEPS = [
-  { key: 'ollama_ready', label: 'Inference Engine', icon: Cpu, detail: 'Starting Ollama...' },
-  { key: 'model_ready', label: 'AI Model', icon: Database, detail: 'Loading model...' },
+  { key: 'endpoint_ready', label: 'Inference Engine', icon: Cpu, detail: 'Connecting to your server...' },
+  { key: 'model_ready', label: 'AI Model', icon: Database, detail: 'Checking endpoint...' },
   { key: 'server_ready', label: 'API Server', icon: Server, detail: 'Starting server...' },
 ] as const;
 
@@ -92,7 +92,7 @@ export function SetupScreen({ onReady }: { onReady: () => void }) {
       handedOffRef.current = true;
       // Pre-select a model BEFORE handing off so the chat is usable on
       // first send. Without this, the main app's post-mount fetch can
-      // lose a race to a fast first message and Ollama 400s.
+      // lose a race to a fast first message and the endpoint 400s.
       try {
         const [models, rec] = await Promise.all([
           fetchModels().catch(() => []),
@@ -150,9 +150,14 @@ export function SetupScreen({ onReady }: { onReady: () => void }) {
     );
   }
 
+  // The backend only knows a single "connected" boolean for the inference
+  // endpoint, so derive the first step from the reported phase.
+  const endpointReady = Boolean(
+    status && (status.model_ready || status.server_ready || status.phase === 'ready'),
+  );
   const activeStep: StepKey | null =
-    status && !status.ollama_ready
-      ? 'ollama_ready'
+    status && !endpointReady
+      ? 'endpoint_ready'
       : status && !status.model_ready
         ? 'model_ready'
         : status && !status.server_ready
@@ -179,27 +184,22 @@ export function SetupScreen({ onReady }: { onReady: () => void }) {
           <p className="text-sm" style={{ color: 'var(--color-text-secondary)' }}>
             {!statusChecked
               ? 'Checking your saved setup...'
-              : status?.source === 'custom'
-                ? 'Connecting to your AI server...'
-                : 'Setting up your local AI...'}
+              : 'Connecting to your AI server...'}
           </p>
         </div>
 
         {/* Steps */}
         <div className="flex flex-col gap-2 mb-8">
-          {(status?.source === 'custom'
-            ? [
-                { key: 'ollama_ready' as const, label: 'Inference Engine', icon: Cpu, detail: 'Connecting to your server...' },
-                { key: 'model_ready' as const, label: 'Endpoint', icon: Database, detail: 'Checking endpoint...' },
-                { key: 'server_ready' as const, label: 'API Server', icon: Server, detail: 'Starting server...' },
-              ]
-            : STEPS
-          ).map((step) => (
+          {STEPS.map((step) => (
             <StepRow
               key={step.key}
               icon={step.icon}
               label={step.label}
-              done={status?.[step.key] ?? false}
+              done={
+                step.key === 'endpoint_ready'
+                  ? endpointReady
+                  : Boolean(status?.[step.key])
+              }
               active={activeStep === step.key}
               detail={
                 activeStep === step.key && status?.detail
@@ -253,7 +253,7 @@ export function SetupScreen({ onReady }: { onReady: () => void }) {
               style={{
                 background: 'var(--color-accent)',
                 width: `${
-                  ((status?.ollama_ready ? 1 : 0) +
+                  ((endpointReady ? 1 : 0) +
                     (status?.model_ready ? 1 : 0) +
                     (status?.server_ready ? 1 : 0)) *
                   33.33

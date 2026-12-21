@@ -90,7 +90,6 @@ Engine backends normalize tool calls from different providers into the standard 
 | **Anthropic** | `content[]` blocks with `type: "tool_use"` | Filter `tool_use` blocks, map `input` dict to JSON `arguments` |
 | **Google** | `candidates[0].content.parts[]` with `function_call` | Extract `function_call.name` and `function_call.args`, serialize args to JSON |
 | **LiteLLM** | Flat `{id, name, arguments}` dicts (proxy pre-normalizes) | Pass through directly |
-| **Ollama** | `message.tool_calls[].function.{name, arguments}` | Extract from Ollama native format, serialize arguments dict to JSON |
 
 All providers produce the same output format consumed by agents:
 
@@ -108,7 +107,6 @@ All providers produce the same output format consumed by agents:
 
 | Backend | Registry Key | Protocol | Default Port | GPU Required | Best For |
 |---------|-------------|----------|-------------|-------------|----------|
-| **Ollama** | `ollama` | Native HTTP API | 11434 | No (GPU optional) | Getting started, consumer GPUs, Apple Silicon |
 | **vLLM** | `vllm` | OpenAI-compatible | 8000 | NVIDIA recommended | Datacenter GPUs (A100, H100), high throughput |
 | **SGLang** | `sglang` | OpenAI-compatible | 30000 | NVIDIA recommended | Structured generation, speculative decoding |
 | **llama.cpp** | `llamacpp` | OpenAI-compatible | 8080 | No (CPU-optimized) | CPU-only systems, GGUF models, edge devices |
@@ -122,15 +120,6 @@ All providers produce the same output format consumed by agents:
 | **Apple FM (in-process)** | `afm` | Python SDK (in-process) | — | Apple Silicon | Apple Foundation Models with no HTTP hop — the preferred path |
 | **LiteLLM** | `litellm` | OpenAI-compatible | — | No | Unified proxy to 100+ LLM providers |
 | **Cloud** | `cloud` | Provider SDKs | — | No | OpenAI, Anthropic, Google API access |
-
-### Ollama
-
-The Ollama backend communicates via Ollama's native HTTP API at `/api/chat` and `/api/tags`. It is the recommended engine for consumer NVIDIA GPUs.
-
-- **Default host:** `http://localhost:11434`
-- **Health check:** `GET /api/tags`
-- **Model listing:** `GET /api/tags` (extracts model names)
-- **Tool support:** Passes `tools` in the request payload and extracts `tool_calls` from responses
 
 ### vLLM
 
@@ -289,7 +278,7 @@ graph TD
     D -->|Apple| E["mlx"]
     D -->|NVIDIA| F{"Datacenter card?<br/>(A100, H100, H200,<br/>L40, A10, A30)"}
     F -->|Yes| G["vllm"]
-    F -->|No| H["ollama"]
+    F -->|No| H["llamacpp"]
     D -->|AMD| I{"Datacenter card?<br/>(MI300, MI325,<br/>MI350, MI355)"}
     I -->|Yes| K["vllm"]
     I -->|No| L["lemonade"]
@@ -320,7 +309,7 @@ from ultron.core.config import load_config
 
 config = load_config()
 healthy = discover_engines(config)
-# [("ollama", OllamaEngine(...)), ("vllm", VLLMEngine(...))]
+# [("llamacpp", OpenAICompatEngine(...)), ("vllm", OpenAICompatEngine(...))]
 ```
 
 ### `discover_models(engines)`
@@ -332,7 +321,7 @@ from ultron.engine import discover_engines, discover_models
 
 engines = discover_engines(config)
 models = discover_models(engines)
-# {"ollama": ["qwen3:8b", "llama3.2:3b"], "vllm": ["mistral:7b"]}
+# {"llamacpp": ["qwen3:8b", "llama3.2:3b"], "vllm": ["mistral:7b"]}
 ```
 
 ---
@@ -367,10 +356,10 @@ Engine hosts and defaults are configured in `~/.openjarvis/config.toml` using **
 
 ```toml
 [engine]
-default = "ollama"
+default = "llamacpp"
 
-[engine.ollama]
-host = "http://localhost:11434"
+[engine.llamacpp]
+host = "http://localhost:8080"
 
 [engine.vllm]
 host = "http://localhost:8000"
@@ -379,7 +368,6 @@ host = "http://localhost:8000"
 host = "http://localhost:30000"
 
 # [engine.llamacpp]
-# host = "http://localhost:8080"
 # binary_path = ""
 
 # [engine.lemonade]
@@ -390,8 +378,7 @@ The `EngineConfig` dataclass and its per-engine sub-dataclasses map these settin
 
 | Config Class | Field | Default | Description |
 |---|---|---|---|
-| `EngineConfig` | `default` | `"ollama"` (hardware-dependent) | Preferred engine backend |
-| `OllamaEngineConfig` | `host` | `http://localhost:11434` | Ollama server URL |
+| `EngineConfig` | `default` | `"llamacpp"` (hardware-dependent) | Preferred engine backend |
 | `VLLMEngineConfig` | `host` | `http://localhost:8000` | vLLM server URL |
 | `SGLangEngineConfig` | `host` | `http://localhost:30000` | SGLang server URL |
 | `LlamaCppEngineConfig` | `host` | `http://localhost:8080` | llama.cpp server URL |
@@ -399,7 +386,7 @@ The `EngineConfig` dataclass and its per-engine sub-dataclasses map these settin
 | `LemonadeEngineConfig` | `host` | `http://localhost:13305` | Lemonade server URL |
 
 !!! note "Backward compatibility"
-    The old flat field names `ollama_host`, `vllm_host`, `llamacpp_host`, `llamacpp_path`, `sglang_host`, and `lemonade_host` under `[engine]` are still accepted as backward-compatible properties on `EngineConfig`. New configurations should use the nested sub-section format.
+    The old flat field names `vllm_host`, `llamacpp_host`, `llamacpp_path`, `sglang_host`, and `lemonade_host` under `[engine]` are still accepted as backward-compatible properties on `EngineConfig`. New configurations should use the nested sub-section format.
 
 ---
 

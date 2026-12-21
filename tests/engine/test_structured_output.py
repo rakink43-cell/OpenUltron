@@ -2,19 +2,15 @@
 
 from __future__ import annotations
 
-import json
 from types import SimpleNamespace
 from unittest import mock
 
-import httpx
 import pytest
-import respx
 
 from ultron.core.registry import EngineRegistry
 from ultron.core.types import Message, Role
 from ultron.engine._stubs import ResponseFormat
 from ultron.engine.cloud import CloudEngine
-from ultron.engine.ollama import OllamaEngine
 
 # ---------------------------------------------------------------------------
 # ResponseFormat dataclass
@@ -288,90 +284,3 @@ class TestGoogleStructuredOutput:
         config_arg = call_kwargs[1]["config"]
         assert config_arg.response_mime_type == "application/json"
         assert config_arg.response_schema == schema
-
-
-# ---------------------------------------------------------------------------
-# Ollama engine
-# ---------------------------------------------------------------------------
-
-
-class TestOllamaStructuredOutput:
-    @pytest.fixture()
-    def engine(self) -> OllamaEngine:
-        EngineRegistry.register_value("ollama", OllamaEngine)
-        return OllamaEngine(host="http://testhost:11434")
-
-    def test_json_format_in_payload(self, engine: OllamaEngine) -> None:
-        rf = ResponseFormat()
-        with respx.mock:
-            route = respx.post("http://testhost:11434/api/chat").mock(
-                return_value=httpx.Response(
-                    200,
-                    json={
-                        "message": {
-                            "role": "assistant",
-                            "content": '{"answer": 42}',
-                        },
-                        "model": "qwen3:8b",
-                        "prompt_eval_count": 10,
-                        "eval_count": 5,
-                    },
-                )
-            )
-            result = engine.generate(
-                [Message(role=Role.USER, content="Give me JSON")],
-                model="qwen3:8b",
-                response_format=rf,
-            )
-            # Verify the payload sent to Ollama
-            sent_payload = json.loads(route.calls[0].request.content)
-            assert sent_payload["format"] == "json"
-
-        assert result["content"] == '{"answer": 42}'
-
-    def test_raw_dict_format_in_payload(self, engine: OllamaEngine) -> None:
-        with respx.mock:
-            route = respx.post("http://testhost:11434/api/chat").mock(
-                return_value=httpx.Response(
-                    200,
-                    json={
-                        "message": {
-                            "role": "assistant",
-                            "content": '{"answer": 42}',
-                        },
-                        "model": "qwen3:8b",
-                        "prompt_eval_count": 10,
-                        "eval_count": 5,
-                    },
-                )
-            )
-            engine.generate(
-                [Message(role=Role.USER, content="Give me JSON")],
-                model="qwen3:8b",
-                response_format={"type": "json_object"},
-            )
-            sent_payload = json.loads(route.calls[0].request.content)
-            assert sent_payload["format"] == "json"
-
-    def test_no_format_without_response_format(self, engine: OllamaEngine) -> None:
-        with respx.mock:
-            route = respx.post("http://testhost:11434/api/chat").mock(
-                return_value=httpx.Response(
-                    200,
-                    json={
-                        "message": {
-                            "role": "assistant",
-                            "content": "Hello!",
-                        },
-                        "model": "qwen3:8b",
-                        "prompt_eval_count": 10,
-                        "eval_count": 5,
-                    },
-                )
-            )
-            engine.generate(
-                [Message(role=Role.USER, content="Hi")],
-                model="qwen3:8b",
-            )
-            sent_payload = json.loads(route.calls[0].request.content)
-            assert "format" not in sent_payload

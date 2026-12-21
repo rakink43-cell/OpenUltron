@@ -130,7 +130,7 @@ def _merge_context_message(
         if part
     )
     combined = replace(system_messages[0], content=content)
-    # Always place the merged system message FIRST. Ollama (and many chat
+    # Always place the merged system message FIRST. Most chat
     # templates) reject a non-initial system message with
     # "system message must be at the beginning", so preserving the original
     # system position is not safe — a system message may arrive mid-list

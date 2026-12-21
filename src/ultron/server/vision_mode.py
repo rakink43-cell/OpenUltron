@@ -19,7 +19,7 @@ import httpx
 
 logger = logging.getLogger(__name__)
 
-# Free tiers, fastest first; the local model is the offline backup.
+# Free tiers, fastest first; the configured local engine is the offline backup.
 CLOUD = [
     (
         "https://integrate.api.nvidia.com/v1",
@@ -121,21 +121,13 @@ def look(
             logger.warning("Vision %s failed: %s", model, type(exc).__name__)
     if not local:
         return ""
-    from ultron.server.assistant_tools import LOCAL_URL, VISION_KEEP, VISION_MODEL
+    from ultron.server.local_inference import local_vision
 
-    r = httpx.post(
-        f"{LOCAL_URL}/api/chat",
-        timeout=180,
-        json={
-            "model": VISION_MODEL,
-            "stream": False,
-            "think": False,
-            "keep_alive": VISION_KEEP,
-            "messages": [{"role": "user", "content": text, "images": [b64]}],
-        },
-    )
-    r.raise_for_status()
-    return (r.json().get("message", {}).get("content") or "").strip()
+    try:
+        return local_vision(b64, text, max_tokens=400)
+    except Exception as exc:  # noqa: BLE001 — same behaviour as the cloud loop
+        logger.warning("Vision local model failed: %s", type(exc).__name__)
+        return ""
 
 
 # PC commands are about the screen, not the camera: skip the look and its seconds.

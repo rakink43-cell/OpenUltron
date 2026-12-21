@@ -1,7 +1,7 @@
 """In-memory dense retrieval backend.
 
-Uses any :class:`Embedder` (default: :class:`OllamaEmbedder` with
-``nomic-embed-text``) to embed stored text, then ranks queries by
+Uses any :class:`Embedder` (default: :class:`SentenceTransformerEmbedder` with
+``all-MiniLM-L6-v2``) to embed stored text, then ranks queries by
 cosine similarity via a single matrix multiply against an
 L2-normalized matrix of document embeddings.
 
@@ -30,7 +30,7 @@ from typing import Any, Dict, List, Optional, Tuple
 
 from ultron.core.registry import MemoryRegistry
 from ultron.tools.storage._stubs import MemoryBackend, RetrievalResult
-from ultron.tools.storage.embeddings import Embedder, OllamaEmbedder
+from ultron.tools.storage.embeddings import Embedder, SentenceTransformerEmbedder
 
 logger = logging.getLogger(__name__)
 
@@ -542,13 +542,13 @@ class DenseMemory(MemoryBackend):
 
     The embedder is lazy: it is created on first :meth:`store` or
     :meth:`retrieve` call, so instantiating :class:`DenseMemory` does
-    not require Ollama to be running.
+    not require ``sentence-transformers`` to be installed until it is used.
 
     Parameters
     ----------
     embedder:
-        An :class:`Embedder` instance.  If ``None``, defaults to
-        :class:`OllamaEmbedder` with ``nomic-embed-text``.
+        An :class:`Embedder` instance.  If ``None``, defaults to a
+        :class:`SentenceTransformerEmbedder` (``all-MiniLM-L6-v2``).
     """
 
     backend_id = "dense"
@@ -572,7 +572,7 @@ class DenseMemory(MemoryBackend):
 
     def _get_embedder(self) -> Embedder:
         if self._embedder is None:
-            self._embedder = OllamaEmbedder()
+            self._embedder = SentenceTransformerEmbedder()
         return self._embedder
 
     # -- MemoryBackend ABC -------------------------------------------------

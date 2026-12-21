@@ -559,6 +559,22 @@ def create_app(
     # Strong references to deadline-abandoned inference tasks so asyncio does
     # not garbage-collect a still-unwinding worker before it completes.
     app.state._taskflore_inflight: set[asyncio.Future] = set()
+    # AI-employee service. TaskFlore is inference-only (no employees); the
+    # desktop/server app gets one wired to the real engine and the same
+    # security primitives the routes enforce, so an ``ai_task`` employee step
+    # dispatches through the real engine under capability/rate-limit/audit
+    # gates. It is closed on shutdown.
+    app.state.employee_service = None
+    if not taskflore_mode:
+        from ultron.employees.employee_service import EmployeeService
+
+        app.state.employee_service = EmployeeService(
+            engine=engine,
+            model=model,
+            capability_policy=capability_policy,
+            rate_limiter=rate_limiter,
+            audit_logger=audit_logger,
+        )
 
     @app.on_event("shutdown")
     async def _shutdown_managed_runtime() -> None:
@@ -704,6 +720,15 @@ def create_app(
     @app.on_event("shutdown")
     async def _shutdown_analytics() -> None:
         stop_analytics(app)
+
+    @app.on_event("shutdown")
+    async def _shutdown_employee_service() -> None:
+        svc = getattr(app.state, "employee_service", None)
+        if svc is not None:
+            try:
+                svc.close()
+            except Exception:  # noqa: BLE001 - shutdown is best effort
+                logger.debug("Employee service shutdown failed", exc_info=True)
 
     # Stop the background memory service cleanly when the server shuts down.
     if memory_service is not None:

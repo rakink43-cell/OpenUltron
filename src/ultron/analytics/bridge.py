@@ -37,10 +37,11 @@ logger = logging.getLogger(__name__)
 # so we don't leak custom engine names through the engine property.
 _KNOWN_ENGINES = frozenset(
     {
-        "ollama",
         "vllm",
         "mlx",
         "llama_cpp",
+        "lmstudio",
+        "sglang",
         "openai",
         "anthropic",
         "google",

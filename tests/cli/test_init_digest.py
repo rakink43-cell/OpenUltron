@@ -60,7 +60,7 @@ class TestInitDigestEncoding:
         ):
             result = CliRunner().invoke(
                 cli,
-                ["init", "--engine", "ollama", "--digest", _NO_DL],
+                ["init", "--engine", "llamacpp", "--digest", _NO_DL],
             )
         assert result.exit_code == 0, result.output
         content = config_path.read_text(encoding="utf-8")

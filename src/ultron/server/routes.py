@@ -905,6 +905,10 @@ async def _handle_agent_stream(
         except Exception as exc:
             logging.getLogger("ultron.server").error(
                 "Agent stream error: %s",
+                type(exc).__name__,
+            )
+            logging.getLogger("ultron.server").debug(
+                "Agent stream error detail: %s",
                 exc,
                 exc_info=True,
             )
@@ -914,7 +918,7 @@ async def _handle_agent_stream(
                 choices=[
                     StreamChoice(
                         delta=DeltaMessage(
-                            content=f"Sorry, an error occurred: {exc}",
+                            content="Sorry, an error occurred.",
                         ),
                         finish_reason="stop",
                     )
@@ -992,7 +996,7 @@ async def _handle_stream_tools(
     chunk_id = f"chatcmpl-{uuid.uuid4().hex[:12]}"
     use_cloud = await asyncio.to_thread(_uses_direct_cloud_router, engine, model)
     telemetry_engine = (
-        "cloud" if use_cloud else (_engine_key_for_model(engine, model) or "ollama")
+        "cloud" if use_cloud else (_engine_key_for_model(engine, model) or "local")
     )
     query_text = ""
     for _m in reversed(req.messages):
@@ -1052,7 +1056,7 @@ async def _handle_stream_tools(
                 choices=[
                     StreamChoice(
                         delta=DeltaMessage(
-                            content=f"\n\nError during generation: {exc}",
+                            content="\n\nError during generation.",
                         ),
                         finish_reason="stop",
                     )
@@ -1114,7 +1118,7 @@ async def _handle_stream(
     """
     import time
 
-    from ultron.server.cloud_router import stream_cloud, stream_local
+    from ultron.server.cloud_router import stream_cloud
 
     messages = _to_messages(req.messages)
     messages = _ensure_identity_prompt(messages, app_config)
@@ -1131,7 +1135,7 @@ async def _handle_stream(
     # so broken MultiEngine state can never misdirect requests.
     use_cloud = await asyncio.to_thread(_uses_direct_cloud_router, engine, model)
     telemetry_engine = (
-        "cloud" if use_cloud else (_engine_key_for_model(engine, model) or "ollama")
+        "cloud" if use_cloud else (_engine_key_for_model(engine, model) or "local")
     )
 
     async def generate():
@@ -1154,44 +1158,21 @@ async def _handle_stream(
 
         try:
             # Cloud models → direct cloud API (reads keys from disk).
-            # Local models → engine.stream() first so mock engines work in
-            # tests.  Fall back to stream_local() only when the engine would
-            # mis-route the request to a cloud backend (MultiEngine routing
-            # confusion), which is detected by checking the routed engine's
-            # is_cloud attribute.
+            # Local models → engine.stream() so mock engines work in tests.
             if use_cloud:
                 token_iter = stream_cloud(
                     model, messages, req.temperature, req.max_tokens
                 )
             else:
-                # Use engine.stream() by default (preserves mock-engine
-                # compatibility in tests).  Only fall back to stream_local()
-                # when a real MultiEngine would mis-route the local model to a
-                # cloud backend — detected via isinstance so mocks are not
-                # accidentally matched.
-                _use_local_fallback = False
-                try:
-                    from ultron.engine.multi import MultiEngine
-
-                    _inner = getattr(engine, "_inner", engine)
-                    if isinstance(_inner, MultiEngine):
-                        _routed = _inner._engine_for(model)
-                        if _routed is not None and getattr(_routed, "is_cloud", False):
-                            _use_local_fallback = True
-                except Exception:
-                    pass
-                if _use_local_fallback:
-                    actual_telemetry_engine = "ollama"
-                    token_iter = stream_local(
-                        model, messages, req.temperature, req.max_tokens
-                    )
-                else:
-                    token_iter = engine.stream(
-                        messages,
-                        model=model,
-                        temperature=req.temperature,
-                        max_tokens=req.max_tokens,
-                    )
+                # Use engine.stream() so the configured local engine answers.
+                # There is no direct-to-backend local fallback any more: the
+                # removed Ollama backend was its only target.
+                token_iter = engine.stream(
+                    messages,
+                    model=model,
+                    temperature=req.temperature,
+                    max_tokens=req.max_tokens,
+                )
             async for token in token_iter:
                 full_content += token
                 chunk = ChatCompletionChunk(
@@ -1205,12 +1186,16 @@ async def _handle_stream(
                 )
                 yield f"data: {chunk.model_dump_json()}\n\n"
         except Exception as exc:
-            # Surface errors as a content chunk so the frontend can
-            # display them instead of silently failing.
+            # Surface a fixed error as a content chunk so the frontend can
+            # display it, without echoing provider text or credentials.
             import logging
 
             logging.getLogger("ultron.server").error(
                 "Stream error: %s",
+                type(exc).__name__,
+            )
+            logging.getLogger("ultron.server").debug(
+                "Stream error detail: %s",
                 exc,
                 exc_info=True,
             )
@@ -1220,7 +1205,7 @@ async def _handle_stream(
                 choices=[
                     StreamChoice(
                         delta=DeltaMessage(
-                            content=f"\n\nError during generation: {exc}",
+                            content="\n\nError during generation.",
                         ),
                         finish_reason="stop",
                     )
@@ -1304,12 +1289,11 @@ async def list_models(request: Request) -> ModelListResponse:
             else []
         )
 
-    from ultron.server.cloud_router import is_cloud_model, list_local_models
+    from ultron.server.cloud_router import is_cloud_model
 
     # Prefer engine.list_models() so mock engines work in tests.
     # Filter out direct-cloud model IDs that may appear via MultiEngine, but
     # retain provider-qualified IDs owned by configured engines like LiteLLM or NIM.
-    # Fall back to direct Ollama query only when the engine returns nothing.
     engine = request.app.state.engine
     all_ids = await asyncio.to_thread(engine.list_models)
     known_models = set(all_ids)
@@ -1320,8 +1304,6 @@ async def list_models(request: Request) -> ModelListResponse:
         or _engine_key_for_model(engine, m) in ("litellm", "nim")
         or _local_engine_advertises(engine, m, known_models=known_models)
     ]
-    if not model_ids:
-        model_ids = await list_local_models()
 
     # Keep embed-only models out of the chat model picker. They still work for
     # memory/retrieval via the embedder path; putting them in /v1/models made
@@ -1353,70 +1335,24 @@ async def list_models(request: Request) -> ModelListResponse:
 
 @router.post("/v1/models/pull")
 async def pull_model(request: Request):
-    """Pull / download a model from the Ollama registry."""
-    body = await request.json()
-    model_name = body.get("model", "").strip()
-    if not model_name:
-        raise HTTPException(status_code=400, detail="'model' field is required")
+    """Model pulling is not supported: there is no local model registry.
 
-    engine = request.app.state.engine
-    engine_name = getattr(request.app.state, "engine_name", "")
-    # Only Ollama supports pulling
-    if engine_name != "ollama" and getattr(engine, "engine_id", "") != "ollama":
-        raise HTTPException(
-            status_code=501,
-            detail="Model pulling is only supported with the Ollama engine",
-        )
-
-    import httpx as _httpx
-
-    host = getattr(engine, "_host", "http://localhost:11434")
-    try:
-        async with _httpx.AsyncClient(base_url=host, timeout=600.0) as client:
-            resp = await client.post(
-                "/api/pull",
-                json={"name": model_name, "stream": False},
-            )
-        resp.raise_for_status()
-    except (_httpx.ConnectError, _httpx.TimeoutException) as exc:
-        raise HTTPException(status_code=502, detail=f"Ollama unreachable: {exc}")
-    except _httpx.HTTPStatusError as exc:
-        raise HTTPException(
-            status_code=exc.response.status_code,
-            detail=f"Ollama error: {exc.response.text[:300]}",
-        )
-
-    return {"status": "ok", "model": model_name}
+    Local engines (vLLM, SGLang, llama.cpp, MLX, LM Studio) fetch models
+    through their own tooling; OpenUltron no longer bundles a model-pull API.
+    """
+    raise HTTPException(
+        status_code=501,
+        detail="Model pulling is not supported by this server",
+    )
 
 
 @router.delete("/v1/models/{model_name:path}")
 async def delete_model(model_name: str, request: Request):
-    """Delete a model from Ollama."""
-    engine = request.app.state.engine
-    engine_name = getattr(request.app.state, "engine_name", "")
-    if engine_name != "ollama" and getattr(engine, "engine_id", "") != "ollama":
-        raise HTTPException(status_code=501, detail="Only supported with Ollama engine")
-
-    import httpx as _httpx
-
-    host = getattr(engine, "_host", "http://localhost:11434")
-    try:
-        async with _httpx.AsyncClient(base_url=host, timeout=30.0) as client:
-            resp = await client.request(
-                "DELETE",
-                "/api/delete",
-                json={"name": model_name},
-            )
-        resp.raise_for_status()
-    except (_httpx.ConnectError, _httpx.TimeoutException) as exc:
-        raise HTTPException(status_code=502, detail=f"Ollama unreachable: {exc}")
-    except _httpx.HTTPStatusError as exc:
-        raise HTTPException(
-            status_code=exc.response.status_code,
-            detail=f"Ollama error: {exc.response.text[:300]}",
-        )
-
-    return {"status": "deleted", "model": model_name}
+    """Model deletion is not supported: engines own their model files."""
+    raise HTTPException(
+        status_code=501,
+        detail="Model deletion is not supported by this server",
+    )
 
 
 @router.post("/v1/cloud/reload")
@@ -1475,7 +1411,15 @@ async def reload_cloud_engine(request: Request):
                 "message": "No cloud models available (check API keys)",
             }
     except Exception as exc:
-        return {"status": "error", "message": str(exc)}
+        # Do not echo exception text: it can contain credential or provider
+        # detail. Log only the class name and return a fixed sentence.
+        logging.getLogger("ultron.server").warning(
+            "Cloud engine reload failed: %s", type(exc).__name__
+        )
+        return {
+            "status": "error",
+            "message": "Cloud engine could not start. Check API keys and logs.",
+        }
 
     # Locate the innermost engine, working through InstrumentedEngine layers.
     outer = request.app.state.engine

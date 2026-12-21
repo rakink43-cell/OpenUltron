@@ -1,14 +1,14 @@
-# Morning Digest — Minimal setup (just Ollama + Gmail)
+# Morning Digest — Minimal setup (just llama.cpp + Gmail)
 # The simplest possible config to get a working digest.
 # Copy to ~/.openjarvis/config.toml
 #
 # Requirements:
-#   - Ollama installed with any model
+#   - llama.cpp (or another local engine) with any model
 #   - Google OAuth credentials (ultron connect gdrive)
 #   - OpenAI API key for TTS (or skip audio with --text-only)
 
 [engine]
-default = "ollama"
+default = "llamacpp"
 
 [intelligence]
 default_model = "qwen3.5:4b"      # Small, fast, runs on any machine

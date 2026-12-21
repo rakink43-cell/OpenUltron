@@ -16,15 +16,15 @@ seed = 42
 
 [[models]]
 name = "granite4-micro:latest"
-engine = "ollama"
+engine = "llamacpp"
 
 [[models]]
 name = "granite3.3:8b"
-engine = "ollama"
+engine = "llamacpp"
 
 [[models]]
 name = "granite4-h-small:latest"
-engine = "ollama"
+engine = "llamacpp"
 
 [[benchmarks]]
 name = "coding_assistant"

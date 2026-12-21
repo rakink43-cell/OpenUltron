@@ -349,7 +349,6 @@ class TestDefaultSearchSpace:
         dim = _find_dim("engine.backend")
         assert dim.dim_type == "categorical"
         expected = {
-            "ollama",
             "vllm",
             "sglang",
             "llamacpp",

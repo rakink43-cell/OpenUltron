@@ -219,7 +219,7 @@ mod tests {
             active_parameter_count_b: None,
             quantization: crate::types::Quantization::None,
             min_vram_gb: 1.0,
-            supported_engines: vec!["ollama".into()],
+            supported_engines: vec!["llamacpp".into()],
             provider: "".into(),
             requires_api_key: false,
             metadata: std::collections::HashMap::new(),

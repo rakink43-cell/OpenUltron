@@ -11,7 +11,7 @@ git clone https://github.com/codeWithNitish01/OpenUltron.git && cd OpenUltron &&
 which ultron  # Verify the installation path
 ```
 
-Also ensure that an inference engine (such as Ollama) is running and accessible on the machine.
+Also ensure that an OpenAI-compatible inference server (llama.cpp, vLLM, LM Studio, MLX, ...) is running and accessible — or that a cloud API key is configured.
 
 ## Installing the Service
 
@@ -198,7 +198,7 @@ Add additional arguments to the array:
     <string>--port</string>
     <string>8000</string>
     <string>--engine</string>
-    <string>ollama</string>
+    <string>mlx</string>
     <string>--model</string>
     <string>qwen3:8b</string>
 </array>
@@ -212,9 +212,7 @@ Add an `EnvironmentVariables` dictionary to the plist:
 <key>EnvironmentVariables</key>
 <dict>
     <key>OPENJARVIS_ENGINE_DEFAULT</key>
-    <string>ollama</string>
-    <key>OPENJARVIS_OLLAMA_HOST</key>
-    <string>http://localhost:11434</string>
+    <string>mlx</string>
 </dict>
 ```
 

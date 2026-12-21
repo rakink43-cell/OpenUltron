@@ -1,7 +1,6 @@
 //! Engine discovery — probe health endpoints to find running engines.
 
 use crate::traits::InferenceEngine;
-use crate::ollama::OllamaEngine;
 use crate::openai_compat::OpenAICompatEngine;
 use openjarvis_core::config::UltronConfig;
 use openjarvis_core::UltronError;
@@ -18,18 +17,6 @@ pub struct EngineInfo {
 /// Probe known engine endpoints and return those that respond.
 pub fn discover_engines(config: &UltronConfig) -> Vec<EngineInfo> {
     let mut found = Vec::new();
-
-    let ollama_host = &config.engine.ollama.host;
-    let ollama = OllamaEngine::new(ollama_host, 5.0);
-    if ollama.health() {
-        let models = ollama.list_models().unwrap_or_default();
-        found.push(EngineInfo {
-            engine_id: "ollama".into(),
-            host: ollama_host.clone(),
-            healthy: true,
-            models,
-        });
-    }
 
     let compat_engines = [
         ("vllm", &config.engine.vllm.host),
@@ -71,10 +58,6 @@ pub fn get_engine_static(
         .unwrap_or_else(|| config.engine.default.clone());
 
     match key.as_str() {
-        "ollama" => Ok(Engine::Ollama(OllamaEngine::new(
-            &config.engine.ollama.host,
-            120.0,
-        ))),
         "vllm" => Ok(Engine::Vllm(OpenAICompatEngine::vllm(
             &config.engine.vllm.host,
         ))),
@@ -114,13 +97,6 @@ pub fn get_engine_static(
 mod tests {
     use super::*;
     use openjarvis_core::config::UltronConfig;
-
-    #[test]
-    fn test_get_engine_static_ollama() {
-        let config = UltronConfig::default();
-        let engine = get_engine_static(&config, Some("ollama")).unwrap();
-        assert_eq!(engine.engine_id(), "ollama");
-    }
 
     #[test]
     fn test_get_engine_static_unknown() {

@@ -1,16 +1,14 @@
-# PinchBench eval: Kimi-K2.5 (Ollama, IQ4_XS GGUF)
+# PinchBench eval: Kimi-K2.5 (llama.cpp, IQ4_XS GGUF)
 # Agent: native_openhands -- all PinchBench-required tools enabled
-# Pull model: ollama pull hf.co/unsloth/Kimi-K2.5-GGUF:IQ4_XS
 #
 # WARNING: Kimi-K2.5 is a 1T-param MoE (32B active). ALL GGUF quants are
-# sharded (smallest is 240 GB), and Ollama does not support sharded GGUFs
-# yet (see github.com/ollama/ollama/issues/5245). This config is a
-# placeholder -- use vLLM or wait for Ollama sharded GGUF support.
+# sharded (smallest is 240 GB), and llama.cpp server does not support
+# sharded GGUFs; load them via vLLM instead.
 # The IQ4_XS GGUF is 547 GB and would require 7x H100 80GB GPUs.
 
 [meta]
 name = "pinchbench-kimi-k25"
-description = "PinchBench on Kimi-K2.5 IQ4_XS via Ollama"
+description = "PinchBench on Kimi-K2.5 IQ4_XS via llama.cpp"
 
 [defaults]
 temperature = 0.6
@@ -23,12 +21,12 @@ engine = "cloud"
 
 [run]
 max_workers = 1
-output_dir = "results/neurips-2026/baselines/kimi-k25-ollama/pinchbench/"
+output_dir = "results/neurips-2026/baselines/kimi-k25-llamacpp/pinchbench/"
 seed = 42
 
 [[models]]
 name = "hf.co/unsloth/Kimi-K2.5-GGUF:IQ4_XS"
-engine = "ollama"
+engine = "llamacpp"
 param_count_b = 1000.0
 active_params_b = 32.0
 num_gpus = 7

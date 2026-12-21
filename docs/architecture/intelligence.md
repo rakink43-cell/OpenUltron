@@ -50,7 +50,7 @@ ModelRegistry.register_value("qwen3:8b", ModelSpec(
     name="Qwen3 8B",
     parameter_count_b=8.2,
     context_length=32768,
-    supported_engines=("vllm", "ollama", "llamacpp", "sglang"),
+    supported_engines=("vllm", "llamacpp", "llamacpp", "sglang"),
     provider="alibaba",
 ))
 ```
@@ -65,12 +65,12 @@ The built-in model catalog is defined in `intelligence/model_catalog.py` as the 
 
 | Model ID | Name | Parameters | Context | Supported Engines |
 |----------|------|-----------|---------|-------------------|
-| `qwen3:8b` | Qwen3 8B | 8.2B | 32K | vLLM, Ollama, llama.cpp, SGLang |
-| `qwen3:32b` | Qwen3 32B | 32B | 32K | Ollama, vLLM |
-| `llama3.3:70b` | Llama 3.3 70B | 70B | 128K | Ollama, vLLM |
-| `llama3.2:3b` | Llama 3.2 3B | 3B | 128K | Ollama, vLLM, llama.cpp |
-| `deepseek-coder-v2:16b` | DeepSeek Coder V2 16B | 16B | 128K | Ollama, vLLM |
-| `mistral:7b` | Mistral 7B | 7B | 32K | Ollama, vLLM, llama.cpp |
+| `qwen3:8b` | Qwen3 8B | 8.2B | 32K | vLLM, llama.cpp, SGLang |
+| `qwen3:32b` | Qwen3 32B | 32B | 32K | vLLM, llama.cpp |
+| `llama3.3:70b` | Llama 3.3 70B | 70B | 128K | vLLM, llama.cpp |
+| `llama3.2:3b` | Llama 3.2 3B | 3B | 128K | vLLM, llama.cpp |
+| `deepseek-coder-v2:16b` | DeepSeek Coder V2 16B | 16B | 128K | vLLM, llama.cpp |
+| `mistral:7b` | Mistral 7B | 7B | 32K | vLLM, llama.cpp |
 
 ### Local Models -- Mixture of Experts (MoE)
 
@@ -113,8 +113,8 @@ When engines are discovered at runtime, they report models that may not be in th
 ```python
 from ultron.intelligence import merge_discovered_models
 
-# Models reported by Ollama that aren't in the catalog
-merge_discovered_models("ollama", ["phi3:3.8b", "codellama:7b"])
+# Models reported by the engine that aren't in the catalog
+merge_discovered_models("llamacpp", ["phi3:3.8b", "codellama:7b"])
 ```
 
 For each model ID not already in the registry, a `ModelSpec` is created with the model ID as both the `model_id` and `name`, with zero-value defaults for unknown fields. This ensures the routing system can still select from all available models, even ones it has no metadata for.
@@ -210,11 +210,11 @@ When resolving which engine to use, `SystemBuilder`, `sdk.py`, and `cli/ask.py` 
 4. First healthy engine discovered at runtime
 ```
 
-This lets you pin a specific model to a specific engine without changing the global engine default. For example, a GGUF quantized model can be pinned to `llamacpp` while the global default remains `ollama`:
+This lets you pin a specific model to a specific engine without changing the global engine default. For example, a GGUF quantized model can be pinned to `llamacpp` while the global default remains `vllm`:
 
 ```toml
 [engine]
-default = "ollama"
+default = "llamacpp"
 
 [intelligence]
 default_model = "llama3.2:3b"

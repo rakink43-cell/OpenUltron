@@ -37,7 +37,7 @@ REAL_WORLD_MENTIONS = [
         "author": "ml_researcher",
         "text": (
             "@UltronAI does this work with vllm or "
-            "do I need ollama specifically?"
+            "do I need llama.cpp specifically?"
         ),
     },
     {
@@ -141,7 +141,7 @@ def main():
     backend = build_index(Path(__file__).resolve().parents[2])
     print(f"Indexed {backend.count()} chunks.\n", flush=True)
 
-    j = Ultron(model=model, engine_key="ollama")
+    j = Ultron(model=model, engine_key="llamacpp")
     demo_channel = _DemoChannel()
 
     results = []

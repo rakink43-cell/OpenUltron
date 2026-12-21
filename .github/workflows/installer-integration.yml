@@ -43,9 +43,6 @@ jobs:
         with:
           path: openjarvis-src
 
-      - name: Install Ollama mock
-        run: install -m 755 "$GITHUB_WORKSPACE/openjarvis-src/tests/install/bash/stubs/ollama-mock" /usr/local/bin/ollama
-
       - name: Run installer
         run: |
           chown -R testuser:testuser /home/testuser "$GITHUB_WORKSPACE/openjarvis-src"
@@ -91,9 +88,6 @@ jobs:
 
     steps:
       - uses: actions/checkout@v7
-
-      - name: Install Ollama mock
-        run: sudo install -m 755 tests/install/bash/stubs/ollama-mock /usr/local/bin/ollama
 
       - name: Run installer
         run: |

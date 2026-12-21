@@ -15,7 +15,7 @@ Ultron orchestrator agent.
 
 - Python 3.10+
 - Ultron installed: `uv sync --extra dev`
-- An inference engine running (e.g., Ollama with `qwen3:8b` pulled)
+- An inference engine running (e.g., llama.cpp server with `qwen3:8b` loaded)
 
 For live channel mode you also need the relevant channel credentials (see
 [Setting Up Real Channels](#setting-up-real-channels) below).

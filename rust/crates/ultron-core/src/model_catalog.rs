@@ -20,7 +20,7 @@ pub static BUILTIN_MODELS: Lazy<Vec<ModelSpec>> = Lazy::new(|| {
             active_parameter_count_b: None,
             quantization: Quantization::GgufQ4,
             min_vram_gb: 0.5,
-            supported_engines: vec!["ollama".into(), "llamacpp".into()],
+            supported_engines: vec!["llamacpp".into()],
             provider: "alibaba".into(),
             requires_api_key: false,
             metadata: HashMap::new(),
@@ -33,7 +33,7 @@ pub static BUILTIN_MODELS: Lazy<Vec<ModelSpec>> = Lazy::new(|| {
             active_parameter_count_b: None,
             quantization: Quantization::GgufQ4,
             min_vram_gb: 1.0,
-            supported_engines: vec!["ollama".into(), "vllm".into(), "llamacpp".into()],
+            supported_engines: vec!["vllm".into(), "llamacpp".into()],
             provider: "alibaba".into(),
             requires_api_key: false,
             metadata: HashMap::new(),
@@ -46,7 +46,7 @@ pub static BUILTIN_MODELS: Lazy<Vec<ModelSpec>> = Lazy::new(|| {
             active_parameter_count_b: None,
             quantization: Quantization::GgufQ4,
             min_vram_gb: 2.5,
-            supported_engines: vec!["ollama".into(), "vllm".into(), "llamacpp".into()],
+            supported_engines: vec!["vllm".into(), "llamacpp".into()],
             provider: "alibaba".into(),
             requires_api_key: false,
             metadata: HashMap::new(),
@@ -60,7 +60,6 @@ pub static BUILTIN_MODELS: Lazy<Vec<ModelSpec>> = Lazy::new(|| {
             quantization: Quantization::GgufQ4,
             min_vram_gb: 5.0,
             supported_engines: vec![
-                "ollama".into(),
                 "vllm".into(),
                 "llamacpp".into(),
                 "sglang".into(),
@@ -77,7 +76,7 @@ pub static BUILTIN_MODELS: Lazy<Vec<ModelSpec>> = Lazy::new(|| {
             active_parameter_count_b: None,
             quantization: Quantization::GgufQ4,
             min_vram_gb: 10.0,
-            supported_engines: vec!["ollama".into(), "vllm".into(), "llamacpp".into()],
+            supported_engines: vec!["vllm".into(), "llamacpp".into()],
             provider: "alibaba".into(),
             requires_api_key: false,
             metadata: HashMap::new(),
@@ -90,7 +89,7 @@ pub static BUILTIN_MODELS: Lazy<Vec<ModelSpec>> = Lazy::new(|| {
             active_parameter_count_b: None,
             quantization: Quantization::GgufQ4,
             min_vram_gb: 20.0,
-            supported_engines: vec!["ollama".into(), "vllm".into()],
+            supported_engines: vec!["vllm".into()],
             provider: "alibaba".into(),
             requires_api_key: false,
             metadata: HashMap::new(),
@@ -104,7 +103,7 @@ pub static BUILTIN_MODELS: Lazy<Vec<ModelSpec>> = Lazy::new(|| {
             active_parameter_count_b: None,
             quantization: Quantization::GgufQ4,
             min_vram_gb: 5.0,
-            supported_engines: vec!["ollama".into(), "vllm".into(), "llamacpp".into()],
+            supported_engines: vec!["vllm".into(), "llamacpp".into()],
             provider: "meta".into(),
             requires_api_key: false,
             metadata: HashMap::new(),
@@ -118,7 +117,7 @@ pub static BUILTIN_MODELS: Lazy<Vec<ModelSpec>> = Lazy::new(|| {
             active_parameter_count_b: None,
             quantization: Quantization::GgufQ4,
             min_vram_gb: 5.0,
-            supported_engines: vec!["ollama".into(), "vllm".into(), "llamacpp".into()],
+            supported_engines: vec!["vllm".into(), "llamacpp".into()],
             provider: "deepseek".into(),
             requires_api_key: false,
             metadata: HashMap::new(),
@@ -131,7 +130,7 @@ pub static BUILTIN_MODELS: Lazy<Vec<ModelSpec>> = Lazy::new(|| {
             active_parameter_count_b: None,
             quantization: Quantization::GgufQ4,
             min_vram_gb: 10.0,
-            supported_engines: vec!["ollama".into(), "vllm".into(), "llamacpp".into()],
+            supported_engines: vec!["vllm".into(), "llamacpp".into()],
             provider: "deepseek".into(),
             requires_api_key: false,
             metadata: HashMap::new(),
@@ -145,7 +144,7 @@ pub static BUILTIN_MODELS: Lazy<Vec<ModelSpec>> = Lazy::new(|| {
             active_parameter_count_b: None,
             quantization: Quantization::GgufQ4,
             min_vram_gb: 2.5,
-            supported_engines: vec!["ollama".into(), "vllm".into(), "llamacpp".into()],
+            supported_engines: vec!["vllm".into(), "llamacpp".into()],
             provider: "google".into(),
             requires_api_key: false,
             metadata: HashMap::new(),
@@ -158,7 +157,7 @@ pub static BUILTIN_MODELS: Lazy<Vec<ModelSpec>> = Lazy::new(|| {
             active_parameter_count_b: None,
             quantization: Quantization::GgufQ4,
             min_vram_gb: 8.0,
-            supported_engines: vec!["ollama".into(), "vllm".into(), "llamacpp".into()],
+            supported_engines: vec!["vllm".into(), "llamacpp".into()],
             provider: "google".into(),
             requires_api_key: false,
             metadata: HashMap::new(),
@@ -172,7 +171,7 @@ pub static BUILTIN_MODELS: Lazy<Vec<ModelSpec>> = Lazy::new(|| {
             active_parameter_count_b: None,
             quantization: Quantization::GgufQ4,
             min_vram_gb: 10.0,
-            supported_engines: vec!["ollama".into(), "vllm".into(), "llamacpp".into()],
+            supported_engines: vec!["vllm".into(), "llamacpp".into()],
             provider: "microsoft".into(),
             requires_api_key: false,
             metadata: HashMap::new(),
@@ -186,7 +185,7 @@ pub static BUILTIN_MODELS: Lazy<Vec<ModelSpec>> = Lazy::new(|| {
             active_parameter_count_b: None,
             quantization: Quantization::GgufQ4,
             min_vram_gb: 5.0,
-            supported_engines: vec!["ollama".into(), "vllm".into(), "llamacpp".into()],
+            supported_engines: vec!["vllm".into(), "llamacpp".into()],
             provider: "mistral".into(),
             requires_api_key: false,
             metadata: HashMap::new(),
@@ -200,7 +199,7 @@ pub static BUILTIN_MODELS: Lazy<Vec<ModelSpec>> = Lazy::new(|| {
             active_parameter_count_b: None,
             quantization: Quantization::GgufQ4,
             min_vram_gb: 5.0,
-            supported_engines: vec!["ollama".into(), "vllm".into(), "llamacpp".into()],
+            supported_engines: vec!["vllm".into(), "llamacpp".into()],
             provider: "meta".into(),
             requires_api_key: false,
             metadata: HashMap::new(),
@@ -288,7 +287,7 @@ mod tests {
         MODEL_REGISTRY.clear();
         register_builtin_models();
         merge_discovered_models(
-            "ollama",
+            "llamacpp",
             &[
                 "qwen3:8b".into(),
                 "custom-model:1b".into(),
@@ -298,7 +297,7 @@ mod tests {
         assert!(MODEL_REGISTRY.contains("custom-model:1b"));
         assert!(MODEL_REGISTRY.contains("another-unknown"));
         let custom = MODEL_REGISTRY.get("custom-model:1b").unwrap();
-        assert_eq!(custom.supported_engines, vec!["ollama"]);
+        assert_eq!(custom.supported_engines, vec!["llamacpp"]);
         assert_eq!(custom.context_length, 8192);
         assert_eq!(custom.name, "custom-model:1b");
         MODEL_REGISTRY.clear();

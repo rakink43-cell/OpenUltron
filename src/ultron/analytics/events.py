@@ -91,7 +91,7 @@ _INSTALL_STAGES = (
     "python",
     "venv",
     "package",
-    "ollama",
+    "engine",
     "model_download",
     "config",
     "verify",
@@ -176,7 +176,6 @@ _CONNECTOR_NAMES = (
     "custom",
 )
 _ENGINE_NAMES = (
-    "ollama",
     "vllm",
     "mlx",
     "llama_cpp",

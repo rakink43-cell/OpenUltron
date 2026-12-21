@@ -8,7 +8,6 @@ import pytest
 from ultron.core.registry import EngineRegistry
 from ultron.core.types import Message, Role
 from ultron.engine._base import EngineConnectionError
-from ultron.engine.ollama import OllamaEngine
 from ultron.engine.openai_compat_engines import (
     AppleFmEngine,
     ExoEngine,
@@ -45,9 +44,7 @@ def _api_prefix(engine_key: str) -> str:
     return "/v1"
 
 
-ENGINES_AND_HOSTS = [(key, host) for key, host, _ in _OPENAI_COMPAT_ENGINES] + [
-    ("ollama", "http://testhost:11434"),
-]
+ENGINES_AND_HOSTS = [(key, host) for key, host, _ in _OPENAI_COMPAT_ENGINES]
 
 MODELS = [
     "gpt-oss:120b",
@@ -59,7 +56,6 @@ MODELS = [
 ]
 
 _ENGINE_CLASSES = {key: cls for key, _, cls in _OPENAI_COMPAT_ENGINES}
-_ENGINE_CLASSES["ollama"] = OllamaEngine
 
 
 def _create_engine(engine_key: str, host: str):
@@ -74,110 +70,67 @@ def _create_engine(engine_key: str, host: str):
 
 def _mock_simple_chat(respx_mock, engine_key: str, host: str, model: str):
     """Set up mock for a simple chat response."""
-    if engine_key == "ollama":
-        respx_mock.post(f"{host}/api/chat").mock(
-            return_value=httpx.Response(
-                200,
-                json={
-                    "message": {"role": "assistant", "content": "Hello!"},
-                    "model": model,
-                    "prompt_eval_count": 10,
-                    "eval_count": 5,
-                    "done": True,
+    prefix = _api_prefix(engine_key)
+    respx_mock.post(f"{host}{prefix}/chat/completions").mock(
+        return_value=httpx.Response(
+            200,
+            json={
+                "choices": [
+                    {"message": {"content": "Hello!"}, "finish_reason": "stop"},
+                ],
+                "usage": {
+                    "prompt_tokens": 10,
+                    "completion_tokens": 5,
+                    "total_tokens": 15,
                 },
-            )
+                "model": model,
+            },
         )
-    else:  # All OpenAI-compatible engines
-        prefix = _api_prefix(engine_key)
-        respx_mock.post(f"{host}{prefix}/chat/completions").mock(
-            return_value=httpx.Response(
-                200,
-                json={
-                    "choices": [
-                        {"message": {"content": "Hello!"}, "finish_reason": "stop"},
-                    ],
-                    "usage": {
-                        "prompt_tokens": 10,
-                        "completion_tokens": 5,
-                        "total_tokens": 15,
-                    },
-                    "model": model,
-                },
-            )
-        )
+    )
 
 
 def _mock_tool_call(respx_mock, engine_key: str, host: str, model: str):
     """Set up mock for a tool-call response."""
-    if engine_key == "ollama":
-        respx_mock.post(f"{host}/api/chat").mock(
-            return_value=httpx.Response(
-                200,
-                json={
-                    "message": {
-                        "content": "",
-                        "tool_calls": [
-                            {
-                                "function": {
-                                    "name": "calculator",
-                                    "arguments": '{"x":1}',
-                                },
-                            }
-                        ],
-                    },
-                    "model": model,
-                    "prompt_eval_count": 10,
-                    "eval_count": 8,
-                    "done": True,
+    prefix = _api_prefix(engine_key)
+    respx_mock.post(f"{host}{prefix}/chat/completions").mock(
+        return_value=httpx.Response(
+            200,
+            json={
+                "choices": [
+                    {
+                        "message": {
+                            "content": "",
+                            "tool_calls": [
+                                {
+                                    "id": "call_1",
+                                    "type": "function",
+                                    "function": {
+                                        "name": "calculator",
+                                        "arguments": '{"x":1}',
+                                    },
+                                }
+                            ],
+                        },
+                        "finish_reason": "tool_calls",
+                    }
+                ],
+                "usage": {
+                    "prompt_tokens": 10,
+                    "completion_tokens": 8,
+                    "total_tokens": 18,
                 },
-            )
+                "model": model,
+            },
         )
-    else:  # All OpenAI-compatible engines
-        prefix = _api_prefix(engine_key)
-        respx_mock.post(f"{host}{prefix}/chat/completions").mock(
-            return_value=httpx.Response(
-                200,
-                json={
-                    "choices": [
-                        {
-                            "message": {
-                                "content": "",
-                                "tool_calls": [
-                                    {
-                                        "id": "call_1",
-                                        "type": "function",
-                                        "function": {
-                                            "name": "calculator",
-                                            "arguments": '{"x":1}',
-                                        },
-                                    }
-                                ],
-                            },
-                            "finish_reason": "tool_calls",
-                        }
-                    ],
-                    "usage": {
-                        "prompt_tokens": 10,
-                        "completion_tokens": 8,
-                        "total_tokens": 18,
-                    },
-                    "model": model,
-                },
-            )
-        )
+    )
 
 
 def _mock_error(respx_mock, engine_key: str, host: str):
     """Set up mock for connection error."""
-    if engine_key == "ollama":
-        respx_mock.post(f"{host}/api/chat").mock(
-            side_effect=httpx.ConnectError("refused")
-        )
-    else:  # All OpenAI-compatible engines
-        prefix = _api_prefix(engine_key)
-        respx_mock.post(f"{host}{prefix}/chat/completions").mock(
-            side_effect=httpx.ConnectError("refused")
-        )
+    prefix = _api_prefix(engine_key)
+    respx_mock.post(f"{host}{prefix}/chat/completions").mock(
+        side_effect=httpx.ConnectError("refused")
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -247,26 +200,16 @@ class TestEngineModelMatrix:
 class TestEngineHealth:
     def test_health_true(self, respx_mock, engine_key: str, host: str) -> None:
         engine = _create_engine(engine_key, host)
-        if engine_key == "ollama":
-            respx_mock.get(f"{host}/api/tags").mock(
-                return_value=httpx.Response(200, json={"models": []})
-            )
-        else:  # All OpenAI-compatible engines
-            prefix = _api_prefix(engine_key)
-            respx_mock.get(f"{host}{prefix}/models").mock(
-                return_value=httpx.Response(200, json={"data": []})
-            )
+        prefix = _api_prefix(engine_key)
+        respx_mock.get(f"{host}{prefix}/models").mock(
+            return_value=httpx.Response(200, json={"data": []})
+        )
         assert engine.health() is True
 
     def test_health_false(self, respx_mock, engine_key: str, host: str) -> None:
         engine = _create_engine(engine_key, host)
-        if engine_key == "ollama":
-            respx_mock.get(f"{host}/api/tags").mock(
-                side_effect=httpx.ConnectError("refused")
-            )
-        else:  # All OpenAI-compatible engines
-            prefix = _api_prefix(engine_key)
-            respx_mock.get(f"{host}{prefix}/models").mock(
-                side_effect=httpx.ConnectError("refused")
-            )
+        prefix = _api_prefix(engine_key)
+        respx_mock.get(f"{host}{prefix}/models").mock(
+            side_effect=httpx.ConnectError("refused")
+        )
         assert engine.health() is False

@@ -103,7 +103,7 @@ Pilot looks at up to 8 screens per request. For a long job it stops and asks; sa
 - ⚡ **Instant commands.** Time, volume, media, brightness, lock and opening apps run in about 0.1 s with no AI call at all.
 - 🧰 **Real tools.** Weather, web search, reminders and a morning brief, Google Calendar, Gmail (read and draft), memory, files, clipboard, browser automation, "what's on my screen".
 - 🖱️ **Pilot mode.** Drives any Windows app or website by voice, reusing the windows and tabs you already have open.
-- 🏠 **Works offline.** No internet? It falls back to a local [Ollama](https://ollama.com) model that runs on a 4 GB GPU.
+- 🏠 **Works offline.** No internet? It falls back to a local model served by any OpenAI-compatible server that runs on a 4 GB GPU (llama.cpp, MLX, ...).
 - 🆓 **Any brain you like.** Free NVIDIA Nemotron and OpenRouter models by default, or your own key for Gemini, OpenAI, Claude, GLM, DeepSeek or any OpenAI-compatible service.
 - 📱 **Telegram.** Send a text or a voice note from your phone, get a voice reply back.
 - 🔴 **Looks the part.** A floating orb on your desktop and a full-screen sci-fi HUD. Prefer a face? Say *"humanoid mode"*.
@@ -137,7 +137,7 @@ Full write-up: [SECURITY-ASSESSMENT.md](SECURITY-ASSESSMENT.md). Found a vulnera
                                    │
                                    ├──▶ OmniRoute (127.0.0.1:20128) ──▶ NVIDIA Nemotron (free)
                                    │                                 └─▶ OpenRouter :free models
-                                   └──▶ Ollama (127.0.0.1:11434) ── local fallback + vision
+                                   └──▶ llama.cpp (127.0.0.1:8080) ── local fallback + vision
 ```
 
 ## Requirements
@@ -148,7 +148,7 @@ Full write-up: [SECURITY-ASSESSMENT.md](SECURITY-ASSESSMENT.md). Found a vulnera
 | Python | 3.11 – 3.13 |
 | [uv](https://docs.astral.sh/uv/getting-started/installation/) | Python package manager |
 | [Node.js](https://nodejs.org) 22+ | HUD frontend + OmniRoute |
-| [Ollama](https://ollama.com/download) | Local models (optional but recommended) |
+| [llama.cpp](https://github.com/ggerganov/llama.cpp) (or vLLM / MLX / LM Studio) | Local models (optional but recommended) |
 | [Rust](https://rustup.rs) | Only for the native extension (`--group desktop-native`) |
 | A microphone | For voice |
 
@@ -165,24 +165,25 @@ cd frontend && npm install && cd ..
 
 Drop `--group desktop-native` if you do not have Rust installed; everything still works, a little slower.
 
-## 2. Local LLM (Ollama)
+## 2. Local LLM (llama.cpp)
 
-1. Install Ollama from [ollama.com/download](https://ollama.com/download) and start it.
-2. Pull the default fallback model (≈2 GB, runs on 4 GB VRAM or CPU):
-
-   ```bash
-   ollama pull qwen3.5:2b
-   ```
-
-3. Check it answers:
+1. Install [llama.cpp](https://github.com/ggerganov/llama.cpp) (or use vLLM, MLX, LM Studio).
+2. Download the default fallback model (≈2 GB, runs on 4 GB VRAM or CPU):
 
    ```bash
-   ollama run qwen3.5:2b "Say hi in five words"
+   ultron model pull qwen3.5:2b
    ```
 
-Want a different local model? Pull it and set `OMNIROUTE_LOCAL_FALLBACK=<model>` (step 5). The same model is used for "what's on my screen" unless you set `ULTRON_VISION_MODEL`.
+3. Start the server on port 8080 and check it answers:
 
-**Fully offline?** Skip steps 3–4. Ultron answers from Ollama whenever OmniRoute is unreachable. Expect slower replies (≈2–3 s to first word on a mid-range GPU vs. under 1 s on the cloud).
+   ```bash
+   llama-server -m qwen3.5-2b.gguf --port 8080
+   curl http://localhost:8080/v1/models
+   ```
+
+Want a different local model? Set `OMNIROUTE_LOCAL_FALLBACK=<model>` (step 5). The same model is used for "what's on my screen" unless you set `ULTRON_VISION_MODEL`.
+
+**Fully offline?** Skip steps 3–4. Ultron answers from the local endpoint whenever OmniRoute is unreachable. Expect slower replies (≈2–3 s to first word on a mid-range GPU vs. under 1 s on the cloud).
 
 ## 3. Free NVIDIA Nemotron API key
 
@@ -241,7 +242,7 @@ GEMINI_API_KEY=your-key
 | `nvidia` | `NVIDIA_API_KEY` | `nvidia/nemotron-3.5-lightning-30b-a3b` |
 | `custom` | `ULTRON_API_KEY`, plus `ULTRON_API_BASE=https://…/v1` | set `ULTRON_BRAIN_MODEL` |
 
-`custom` covers any other OpenAI-compatible service (Groq, Mistral, Together, LM Studio and so on). `ULTRON_BRAIN_MODEL=<model>` picks another model from your provider. If the provider fails, Ultron falls back to your local Ollama model. One provider at a time: for automatic failover between several, use OmniRoute.
+`custom` covers any other OpenAI-compatible service (Groq, Mistral, Together, LM Studio and so on). `ULTRON_BRAIN_MODEL=<model>` picks another model from your provider. If the provider fails, Ultron falls back to your local OpenAI-compatible model. One provider at a time: for automatic failover between several, use OmniRoute.
 
 ## 5. Your keys file
 
@@ -345,7 +346,7 @@ Logs: `~/.openjarvis/desktop.log` (orb) and `~/.openjarvis/server.log` (server).
 **Does Pilot work on macOS or Linux?** Not yet. It uses Windows UI Automation. A port is the most wanted contribution.
 
 <a id="is-it-really-free"></a>
-**Is it really free?** Yes. NVIDIA and OpenRouter both offer free, rate-limited tiers, and Ollama is free and fully local. You never need a credit card to run Ultron. Pilot uses the same free key as the assistant, so there's no extra account.
+**Is it really free?** Yes. NVIDIA and OpenRouter both offer free, rate-limited tiers, and local inference with llama.cpp/MLX is free and fully local. You never need a credit card to run Ultron. Pilot uses the same free key as the assistant, so there's no extra account.
 
 **Does it need a GPU?** No. Speech-to-text runs on the CPU. A 4 GB GPU makes the local fallback model faster.
 
@@ -422,7 +423,7 @@ Open Ultron would not exist without **[OpenJarvis](https://github.com/open-jarvi
 
 **OpenJarvis authors:** Jon Saad-Falcon, Avanika Narayan, Robby Manihani, Tanvir Bhathal, Herumb Shandilya, Hakki Orhun Akengin, Gabriel Bo, Andrew Park, Matthew Hart, Caia Costello, Chuan Li, Christopher Ré and Azalia Mirhoseini.
 
-**What comes from OpenJarvis:** the framework itself: the engine layer (Ollama, vLLM, cloud engines), agents, tools and registries, memory and storage backends, skills, connectors, channels, presets, the eval suite, the learning loop, the Rust security crates, the CLI and the base web/desktop UI.
+**What comes from OpenJarvis:** the framework itself: the engine layer (vLLM, llama.cpp, cloud engines), agents, tools and registries, memory and storage backends, skills, connectors, channels, presets, the eval suite, the learning loop, the Rust security crates, the CLI and the base web/desktop UI.
 
 **What Open Ultron adds:** the voice assistant layer and Pilot: desktop orb and tray app, offline "Ultron" wake word, the holographic HUD, Pilot mode, the OmniRoute free-model engine with local fallback, the assistant brain and its tools (PC, browser, desktop control, reminders, calendar, Gmail, screen reading), the Ultron voice, Telegram voice notes, secret redaction for assistant tool output, and telemetry removal.
 

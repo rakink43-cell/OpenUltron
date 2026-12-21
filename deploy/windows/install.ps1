@@ -87,7 +87,7 @@ function Write-Fail  ($msg) {
 
 # Pull the latest Machine + User PATH from the registry into the current
 # PowerShell session. Tools installed by `winget install` (Python, git,
-# Ollama, etc.) update the User PATH, but the running process inherits
+# uv, etc.) update the User PATH, but the running process inherits
 # the parent shell's environment - so without this refresh the just-
 # installed tool stays invisible to subsequent `Get-Command` calls.
 #
@@ -392,89 +392,20 @@ try {
 Write-Ok "Dependencies installed"
 
 # ---------------------------------------------------------------------------
-# 7. Ollama - install + start + wait for daemon
+# 7. Initial config - let `ultron` pick the recommended local engine/model
 # ---------------------------------------------------------------------------
 
-Write-Info "Checking Ollama..."
-$ollamaExe = (Get-Command ollama -ErrorAction SilentlyContinue).Source
-if (-not $ollamaExe) {
-    Write-Info "  Ollama not on PATH - downloading the official installer (~150 MB)..."
-    $ollamaSetup = Join-Path $env:TEMP 'OllamaSetup.exe'
-    # SilentlyContinue is load-bearing in PS 5.1: the default progress
-    # bar renderer slows Invoke-WebRequest down 30x on large downloads
-    # (a known PS5.1 issue), turning a 30s download into 15+ minutes.
-    $prevProgress = $ProgressPreference
-    $ProgressPreference = 'SilentlyContinue'
-    try {
-        Invoke-WebRequest `
-            -Uri 'https://ollama.com/download/OllamaSetup.exe' `
-            -OutFile $ollamaSetup `
-            -UseBasicParsing
-    } catch {
-        Remove-Item $ollamaSetup -ErrorAction SilentlyContinue  # clean up partial download
-        $ProgressPreference = $prevProgress
-        Write-Fail "Ollama download failed: $($_.Exception.Message)`nInstall manually from https://ollama.com, then re-run."
-    } finally {
-        $ProgressPreference = $prevProgress
-    }
-    # OllamaSetup.exe is built with NSIS, whose silent-install flag is
-    # /S (uppercase). The Inno-Setup-style /silent would open the GUI
-    # and hang `Start-Process -Wait` indefinitely.
-    Write-Info "  Running OllamaSetup.exe /S (this can take a minute)..."
-    Start-Process -FilePath $ollamaSetup -ArgumentList '/S' -Wait
-    Remove-Item $ollamaSetup -ErrorAction SilentlyContinue
-    Update-PathFromRegistry
-    $ollamaExe = (Get-Command ollama -ErrorAction SilentlyContinue).Source
-    if (-not $ollamaExe) {
-        Write-Fail "Ollama installer ran but 'ollama' isn't on PATH. Open a fresh PowerShell and re-run, or install manually from https://ollama.com."
-    }
-}
-Write-Ok "Ollama ($ollamaExe)"
-
-# Make sure the daemon is actually responsive before pulling. The Ollama
-# Windows installer launches the tray app at install time, but on a re-
-# run with an existing install the daemon may not be running yet.
-Write-Info "Waiting for Ollama daemon..."
-$ollamaReady = $false
-for ($i = 0; $i -lt 60; $i++) {
-    # 'ollama list' writes to stderr until the daemon is reachable; under
-    # $ErrorActionPreference='Stop' the 2>&1 merge surfaces that as a
-    # terminating NativeCommandError that would abort the whole install on
-    # the very first probe. Swallow it and rely on $LASTEXITCODE so the
-    # Start-Process serve fallback below actually runs (issue #522).
-    try { & $ollamaExe list 2>&1 | Out-Null } catch { }
-    if ($LASTEXITCODE -eq 0) {
-        $ollamaReady = $true
-        break
-    }
-    if ($i -eq 5) {
-        # Daemon clearly isn't auto-running - start it ourselves. Ollama
-        # for Windows uses the tray app `ollama app.exe`; falling back to
-        # `ollama serve` works headless.
-        Start-Process -FilePath $ollamaExe -ArgumentList 'serve' -WindowStyle Hidden -ErrorAction SilentlyContinue
-    }
-    Start-Sleep -Seconds 1
-}
-if (-not $ollamaReady) {
-    Write-Warn2 "Ollama daemon didn't become ready in 60s. Continuing - bg-orchestrator will retry later."
-}
-
-# ---------------------------------------------------------------------------
-# 8. Pull a starter model (qwen3.5:2b - ~1.5 GB)
-# ---------------------------------------------------------------------------
-
-$modelPullOk = $false
-if ($ollamaReady) {
-    Write-Info "Pulling qwen3.5:2b (~1.5 GB) so 'ultron' works on first run..."
-    & $ollamaExe pull 'qwen3.5:2b'
-    if ($LASTEXITCODE -eq 0) {
-        $modelPullOk = $true
-        Write-Ok "Starter model ready"
+Write-Info "Writing initial config.toml..."
+Push-Location $srcDir
+try {
+    & $uvExe run --project $srcDir ultron _bootstrap --write-config --prefer-cloud-when-available
+    if ($LASTEXITCODE -ne 0) {
+        Write-Warn2 "Could not write an initial config.toml - run 'ultron init' manually. Chat will need a configured engine or cloud API key."
     } else {
-        Write-Warn2 "ollama pull failed; the bg-orchestrator will retry once Ollama is reachable."
+        Write-Ok "Initial configuration written"
     }
-} else {
-    Write-Warn2 "Skipping model pull - daemon wasn't ready."
+} finally {
+    Pop-Location
 }
 
 # ---------------------------------------------------------------------------
@@ -595,10 +526,9 @@ Write-Host "  +----------------------------------+" -ForegroundColor Green
 Write-Host ""
 Write-Host "  Repo:    $srcDir"
 
-# Tell the truth about what the user can run next, given (a) whether the
-# starter model finished pulling and (b) whether the User-PATH update
-# needs a fresh PowerShell to take effect.
-$nextCmd = if ($modelPullOk) { 'ultron' } else { 'ultron doctor' }
+# Tell the truth about what the user can run next, given whether the
+# User-PATH update needs a fresh PowerShell to take effect.
+$nextCmd = 'ultron'
 
 if ($pathNeedsRefresh) {
     Write-Host ""
@@ -607,13 +537,6 @@ if ($pathNeedsRefresh) {
     Write-Host "            current PowerShell won't see it until restart)"
 } else {
     Write-Host "  Run it:  $nextCmd"
-}
-
-if (-not $modelPullOk) {
-    Write-Host ""
-    Write-Host "  NOTE: the qwen3.5:2b model didn't finish downloading." -ForegroundColor Yellow
-    Write-Host "        Chat will fail until the bg-orchestrator finishes the retry."
-    Write-Host "        'ultron doctor' shows progress."
 }
 
 if ($shouldInstallService) {

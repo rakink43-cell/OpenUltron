@@ -2,10 +2,9 @@
 # bg-orchestrator.sh — detached parent of all background install work.
 #
 # Spawned by install.sh via `nohup ... & disown`.  Runs the Rust
-# toolchain install + extension build sequentially, and in parallel
-# kicks off model pulls for each model id passed as an argument.
+# toolchain install + extension build sequentially.
 #
-# Usage: bg-orchestrator.sh <model-id> [<model-id> ...]
+# Usage: bg-orchestrator.sh
 
 set -euo pipefail
 
@@ -32,18 +31,8 @@ echo "[$(date -u +%FT%TZ)] bg-orchestrator started, pid=$$" >> "$LOG"
 ) &
 RUST_PID=$!
 
-# Parallel: each model pull.
-MODEL_PIDS=()
-for model in "$@"; do
-    "$SCRIPTS_DIR/pull-model.sh" "$model" >> "$LOG" 2>&1 &
-    MODEL_PIDS+=($!)
-done
-
-# Wait for all subprocesses; non-zero exits don't fail the orchestrator
+# Wait for the build pipeline; non-zero exits don't fail the orchestrator
 # because per-task state files already record success/failure.
 wait "$RUST_PID" || true
-for pid in "${MODEL_PIDS[@]}"; do
-    wait "$pid" || true
-done
 
 echo "[$(date -u +%FT%TZ)] bg-orchestrator done" >> "$LOG"

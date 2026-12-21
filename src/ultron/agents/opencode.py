@@ -42,7 +42,7 @@ def is_opencode_available() -> bool:
 def _derive_openai_base_url(engine: Any) -> str:
     """Best-effort OpenAI-compatible base URL for an Ultron engine.
 
-    HTTP engines (Ollama, vLLM, llama.cpp, SGLang, LM Studio, …) expose a
+    HTTP engines (vLLM, llama.cpp, SGLang, LM Studio, MLX, …) expose a
     ``_host`` and serve an OpenAI-compatible API at ``<host>/v1``. Engines are
     often wrapped (e.g. ``InstrumentedEngine`` for telemetry stores the real
     engine at ``_inner``), so we unwrap a few layers to find the host. Returns

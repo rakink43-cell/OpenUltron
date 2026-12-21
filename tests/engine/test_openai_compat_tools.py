@@ -1,4 +1,4 @@
-"""Tests for tool_calls extraction in _OpenAICompatibleEngine and OllamaEngine."""
+"""Tests for tool_calls extraction in _OpenAICompatibleEngine."""
 
 from __future__ import annotations
 
@@ -8,7 +8,6 @@ import httpx
 
 from ultron.core.types import Message, Role
 from ultron.engine._openai_compat import _OpenAICompatibleEngine
-from ultron.engine.ollama import OllamaEngine
 
 # ---------------------------------------------------------------------------
 # _OpenAICompatibleEngine tests
@@ -157,137 +156,3 @@ class TestOpenAICompatToolCalls:
             model="test",
         )
         assert len(result["tool_calls"]) == 2
-
-
-# ---------------------------------------------------------------------------
-# OllamaEngine tests
-# ---------------------------------------------------------------------------
-
-
-class TestOllamaToolCalls:
-    def test_no_tool_calls(self, respx_mock):
-        respx_mock.post("http://localhost:11434/api/chat").mock(
-            return_value=httpx.Response(
-                200,
-                json={
-                    "message": {"content": "Hi"},
-                    "model": "test",
-                    "prompt_eval_count": 5,
-                    "eval_count": 2,
-                },
-            )
-        )
-        engine = OllamaEngine()
-        result = engine.generate(
-            [Message(role=Role.USER, content="Hello")],
-            model="test",
-        )
-        assert "tool_calls" not in result
-
-    def test_with_tool_calls(self, respx_mock):
-        respx_mock.post("http://localhost:11434/api/chat").mock(
-            return_value=httpx.Response(
-                200,
-                json={
-                    "message": {
-                        "content": "",
-                        "tool_calls": [
-                            {
-                                "function": {
-                                    "name": "calculator",
-                                    "arguments": '{"expression":"3*3"}',
-                                },
-                            }
-                        ],
-                    },
-                    "model": "test",
-                    "prompt_eval_count": 5,
-                    "eval_count": 3,
-                },
-            )
-        )
-        engine = OllamaEngine()
-        result = engine.generate(
-            [Message(role=Role.USER, content="3*3")],
-            model="test",
-        )
-        assert "tool_calls" in result
-        assert result["tool_calls"][0]["name"] == "calculator"
-
-    def test_tools_in_payload(self, respx_mock):
-        captured = {}
-
-        def capture(request):
-            captured["body"] = json.loads(request.content)
-            return httpx.Response(
-                200,
-                json={
-                    "message": {"content": "ok"},
-                    "model": "test",
-                },
-            )
-
-        respx_mock.post("http://localhost:11434/api/chat").mock(side_effect=capture)
-        engine = OllamaEngine()
-        engine.generate(
-            [Message(role=Role.USER, content="Hello")],
-            model="test",
-            tools=[{"type": "function", "function": {"name": "calc"}}],
-        )
-        assert "tools" in captured["body"]
-
-    def test_dict_arguments_serialized_to_json(self, respx_mock):
-        """Ollama returns arguments as dict — engine must serialize."""
-        respx_mock.post("http://localhost:11434/api/chat").mock(
-            return_value=httpx.Response(
-                200,
-                json={
-                    "message": {
-                        "content": "",
-                        "tool_calls": [
-                            {
-                                "function": {
-                                    "name": "calculator",
-                                    "arguments": {"expression": "3*3"},
-                                },
-                            }
-                        ],
-                    },
-                    "model": "test",
-                    "prompt_eval_count": 5,
-                    "eval_count": 3,
-                },
-            )
-        )
-        engine = OllamaEngine()
-        result = engine.generate(
-            [Message(role=Role.USER, content="3*3")],
-            model="test",
-        )
-        assert "tool_calls" in result
-        tc = result["tool_calls"][0]
-        assert isinstance(tc["arguments"], str)
-        assert json.loads(tc["arguments"]) == {
-            "expression": "3*3",
-        }
-
-    def test_no_tools_no_tools_key(self, respx_mock):
-        captured = {}
-
-        def capture(request):
-            captured["body"] = json.loads(request.content)
-            return httpx.Response(
-                200,
-                json={
-                    "message": {"content": "ok"},
-                    "model": "test",
-                },
-            )
-
-        respx_mock.post("http://localhost:11434/api/chat").mock(side_effect=capture)
-        engine = OllamaEngine()
-        engine.generate(
-            [Message(role=Role.USER, content="Hello")],
-            model="test",
-        )
-        assert "tools" not in captured["body"]

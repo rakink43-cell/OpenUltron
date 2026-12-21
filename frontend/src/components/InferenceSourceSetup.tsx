@@ -1,5 +1,5 @@
 import { useReducer, useState, type FormEvent } from 'react';
-import { ArrowLeft, Cpu, Download, Loader2, Server, ShieldCheck } from 'lucide-react';
+import { ArrowLeft, Cpu, Loader2, Server } from 'lucide-react';
 import {
   resetInferenceSource,
   stageInferenceSource,
@@ -7,8 +7,8 @@ import {
   type InferenceSource,
 } from '../lib/api';
 
-export type InferenceSetupStep = 'choose' | 'ollama' | 'custom';
-export type InferenceSetupAction = 'choose_ollama' | 'choose_custom' | 'back';
+export type InferenceSetupStep = 'choose' | 'custom';
+export type InferenceSetupAction = 'choose_custom' | 'back';
 export type InferenceSourceSubmission = InferenceSource & { apiKey?: string };
 
 /** Pure navigation state: merely inspecting a source can never start setup. */
@@ -17,8 +17,6 @@ export function inferenceSetupReducer(
   action: InferenceSetupAction,
 ): InferenceSetupStep {
   switch (action) {
-    case 'choose_ollama':
-      return 'ollama';
     case 'choose_custom':
       return 'custom';
     case 'back':
@@ -83,27 +81,11 @@ function SetupFrame({ children }: { children: React.ReactNode }) {
 export function InferenceSourceChooser({
   onChoose,
 }: {
-  onChoose: (source: 'ollama' | 'custom') => void;
+  onChoose: (source: 'custom') => void;
 }) {
   return (
     <SetupFrame>
       <div className="flex flex-col gap-3">
-        <button
-          type="button"
-          onClick={() => onChoose('ollama')}
-          className="flex items-start gap-4 p-4 rounded-xl text-left transition-all cursor-pointer"
-          style={{ background: 'var(--color-surface)', border: '1px solid var(--color-border)' }}
-        >
-          <Cpu size={22} className="shrink-0 mt-0.5" style={{ color: 'var(--color-accent)' }} />
-          <span>
-            <span className="block text-sm font-semibold" style={{ color: 'var(--color-text)' }}>
-              Local Ollama
-            </span>
-            <span className="block text-xs mt-1" style={{ color: 'var(--color-text-secondary)' }}>
-              Run models on this computer. Requires a separate confirmation before Ollama starts or a model downloads.
-            </span>
-          </span>
-        </button>
         <button
           type="button"
           onClick={() => onChoose('custom')}
@@ -116,7 +98,7 @@ export function InferenceSourceChooser({
               OpenAI-compatible server
             </span>
             <span className="block text-xs mt-1" style={{ color: 'var(--color-text-secondary)' }}>
-              Connect to LM Studio, vLLM, SGLang, llama.cpp, MLX, or another compatible endpoint. Ollama stays off.
+              Connect to LM Studio, vLLM, SGLang, llama.cpp, MLX, or another OpenAI-compatible endpoint.
             </span>
           </span>
         </button>
@@ -161,53 +143,6 @@ export function InferenceRecoveryButton({
     >
       {recovering ? 'Stopping setup...' : 'Change inference source'}
     </button>
-  );
-}
-
-export function OllamaConsent({
-  onBack,
-  onConfirm,
-  busy = false,
-  error = '',
-}: {
-  onBack: () => void;
-  onConfirm: () => void;
-  busy?: boolean;
-  error?: string;
-}) {
-  return (
-    <SetupFrame>
-      <BackButton onClick={onBack} disabled={busy} />
-      <div className="flex items-start gap-3 mb-5">
-        <Download size={22} className="shrink-0 mt-0.5" style={{ color: 'var(--color-accent)' }} />
-        <div>
-          <h2 className="text-base font-semibold mb-1" style={{ color: 'var(--color-text)' }}>
-            Allow local model setup?
-          </h2>
-          <p className="text-sm leading-relaxed" style={{ color: 'var(--color-text-secondary)' }}>
-            Ultron will start Ollama and may download one model selected for this computer. Model downloads can use several gigabytes of disk space and network data.
-          </p>
-        </div>
-      </div>
-      <div
-        className="flex items-start gap-2.5 px-3.5 py-3 rounded-lg text-xs mb-5"
-        style={{ background: 'var(--color-accent-subtle)', color: 'var(--color-text-secondary)' }}
-      >
-        <ShieldCheck size={16} className="shrink-0" style={{ color: 'var(--color-accent)' }} />
-        Going back leaves Ollama stopped and does not save this choice.
-      </div>
-      {error && <SetupError message={error} />}
-      <button
-        type="button"
-        onClick={onConfirm}
-        disabled={busy}
-        className="w-full py-3 px-4 rounded-xl font-semibold text-sm flex items-center justify-center gap-2 cursor-pointer disabled:cursor-not-allowed disabled:opacity-70"
-        style={{ background: 'var(--color-accent)', color: 'white' }}
-      >
-        {busy && <Loader2 size={16} className="animate-spin" />}
-        {busy ? 'Starting local setup...' : 'Use Ollama and continue'}
-      </button>
-    </SetupFrame>
   );
 }
 
@@ -269,7 +204,7 @@ export function CustomEndpointSetup({
             Connect your server
           </h2>
           <p className="text-xs" style={{ color: 'var(--color-text-secondary)' }}>
-            Ultron will connect only after you submit this form. Ollama will not start or download models.
+            Ultron will connect only after you submit this form. No local runtime is downloaded or started for you.
           </p>
         </div>
         <label className="text-xs font-medium" style={{ color: 'var(--color-text-secondary)' }}>
@@ -357,16 +292,6 @@ export function InferenceSourceSetup({ onStarted }: { onStarted: () => void }) {
     }
   };
 
-  if (step === 'ollama') {
-    return (
-      <OllamaConsent
-        busy={busy}
-        error={error}
-        onBack={() => dispatch('back')}
-        onConfirm={() => void begin({ kind: 'ollama' })}
-      />
-    );
-  }
   if (step === 'custom') {
     return (
       <CustomEndpointSetup
@@ -379,7 +304,7 @@ export function InferenceSourceSetup({ onStarted }: { onStarted: () => void }) {
   }
   return (
     <InferenceSourceChooser
-      onChoose={(source) => dispatch(source === 'ollama' ? 'choose_ollama' : 'choose_custom')}
+      onChoose={() => dispatch('choose_custom')}
     />
   );
 }

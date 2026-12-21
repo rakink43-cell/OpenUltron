@@ -201,6 +201,9 @@ class TestInferenceOnlySurface:
             "/v1/security/scan",
             "/api/agents",
             "/v1/models/pull",
+            "/v1/employees",
+            "/v1/employees/roles",
+            "/v1/tools/web_search/credentials",
         ],
     )
     def test_non_inference_routes_unreachable(self, path):
@@ -744,15 +747,12 @@ class TestMockedCloudProviderEndToEnd:
                 raise EngineConnectionError("upstream down")
 
         app = _app(_FailingEngine())
-        with (
-            _patch(
-                "ultron.server.cloud_router.stream_cloud",
-                side_effect=AssertionError("cloud_router used"),
-            ),
-            _patch(
-                "ultron.server.cloud_router.stream_local",
-                side_effect=AssertionError("local fallback used"),
-            ),
+        import ultron.server.cloud_router as cloud_router_mod
+
+        assert not hasattr(cloud_router_mod, "stream_local")
+        with _patch(
+            "ultron.server.cloud_router.stream_cloud",
+            side_effect=AssertionError("cloud_router used"),
         ):
             response = TestClient(app).post(
                 "/v1/chat/completions", json=_payload(), headers=AUTH
@@ -815,3 +815,152 @@ class TestDeadlineContextVariable:
         bounded_result, unbounded_result = asyncio.run(run())
         assert bounded_result is not None and bounded_result > 5.0
         assert unbounded_result is None
+
+
+class TestProviderErrorContract:
+    """HTTP-status contract for real provider SDK failures over MockTransport.
+
+    Each case drives the real ``CloudEngine`` and a real provider SDK client
+    over an in-memory transport: the server must return 401/413/429/502/504
+    for the corresponding upstream outcome, always with a fixed detail body
+    and never any provider text.
+    """
+
+    @staticmethod
+    def _client(handler):
+        openai = pytest.importorskip("openai")
+        httpx = pytest.importorskip("httpx")
+        return openai.OpenAI(
+            api_key="test-key",
+            base_url="http://test/v1",
+            max_retries=0,
+            http_client=openai.DefaultHttpxClient(
+                transport=httpx.MockTransport(handler)
+            ),
+        )
+
+    def _app(self, client):
+        engine = CloudEngine()
+        engine._openai_client = client
+        return create_app(
+            engine,
+            MODEL,
+            config=_runtime_config(),
+            engine_name="cloud",
+            api_key=API_KEY,
+            taskflore_mode=True,
+            taskflore_model=MODEL,
+            taskflore_max_inference_seconds=5.0,
+        )
+
+    def _post(self, client):
+        try:
+            app = self._app(client)
+            return TestClient(app).post(
+                "/v1/chat/completions", json=_payload(), headers=AUTH
+            )
+        finally:
+            client.close()
+
+    def test_upstream_401_maps_to_502_with_fixed_detail(self):
+        httpx = pytest.importorskip("httpx")
+
+        def handler(request):
+            return httpx.Response(
+                401,
+                json={
+                    "error": {
+                        "message": "Incorrect API key provided: sk-leak-123",
+                        "type": "invalid_request_error",
+                    }
+                },
+            )
+
+        response = self._post(self._client(handler))
+        assert response.status_code == 502
+        assert response.json() == {"detail": "Inference provider request failed"}
+        assert "sk-leak-123" not in response.text
+        assert "Incorrect API key" not in response.text
+
+    def test_upstream_413_maps_to_502_with_fixed_detail(self):
+        httpx = pytest.importorskip("httpx")
+
+        def handler(request):
+            return httpx.Response(
+                413,
+                json={"error": {"message": "request too large for prompt text"}},
+            )
+
+        response = self._post(self._client(handler))
+        assert response.status_code == 502
+        assert response.json() == {"detail": "Inference provider request failed"}
+        assert "request too large" not in response.text
+
+    def test_upstream_429_maps_to_502_with_fixed_detail(self):
+        httpx = pytest.importorskip("httpx")
+
+        def handler(request):
+            return httpx.Response(
+                429,
+                headers={"retry-after": "7"},
+                json={"error": {"message": "Rate limit reached for org-secret"}},
+            )
+
+        response = self._post(self._client(handler))
+        assert response.status_code == 502
+        assert response.json() == {"detail": "Inference provider request failed"}
+        assert "org-secret" not in response.text
+        assert "Rate limit" not in response.text
+
+    def test_upstream_500_maps_to_502_with_fixed_detail(self):
+        httpx = pytest.importorskip("httpx")
+
+        def handler(request):
+            return httpx.Response(
+                500, json={"error": {"message": "internal upstream stack trace"}}
+            )
+
+        response = self._post(self._client(handler))
+        assert response.status_code == 502
+        assert response.json() == {"detail": "Inference provider request failed"}
+        assert "stack trace" not in response.text
+
+    def test_upstream_timeout_maps_to_504_and_bounded_timeout(self):
+        httpx = pytest.importorskip("httpx")
+        seen = {}
+
+        def handler(request):
+            seen["timeout"] = request.extensions.get("timeout")
+            raise httpx.ReadTimeout("timed out reading from provider", request=request)
+
+        response = self._post(self._client(handler))
+        assert response.status_code == 504
+        assert response.json() == {"detail": "Inference deadline exceeded"}
+        assert "timed out reading" not in response.text
+        assert 0 < seen["timeout"]["read"] <= 5.0
+
+    def test_upstream_stream_error_chunk_never_echoes_provider_text(self, monkeypatch):
+        """The non-TaskFlore stream path uses the same fixed error chunk."""
+        import ultron.server.cloud_router as cloud_router_mod
+
+        engine = CloudEngine()
+
+        async def _failing_stream(model, messages, temperature, max_tokens, **kw):
+            yield "partial "
+            raise ValueError("provider leak sk-secret-123")
+
+        monkeypatch.setattr(cloud_router_mod, "_stream_openai", _failing_stream)
+        app = create_app(engine, MODEL, config=_runtime_config())
+        response = TestClient(app).post(
+            "/v1/chat/completions",
+            json={
+                "model": MODEL,
+                "messages": [{"role": "user", "content": "hello"}],
+                "stream": True,
+            },
+        )
+        assert response.status_code == 200
+        assert "partial" in response.text
+        assert "Error during generation." in response.text
+        assert "sk-secret-123" not in response.text
+        assert "[DONE]" in response.text

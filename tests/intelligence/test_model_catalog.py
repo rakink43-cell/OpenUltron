@@ -38,15 +38,15 @@ class TestRegisterBuiltinModels:
 
 class TestMergeDiscoveredModels:
     def test_merge_new_model(self) -> None:
-        merge_discovered_models("ollama", ["new-model:latest"])
+        merge_discovered_models("vllm", ["new-model:latest"])
         assert ModelRegistry.contains("new-model:latest")
         spec = ModelRegistry.get("new-model:latest")
-        assert "ollama" in spec.supported_engines
+        assert "vllm" in spec.supported_engines
 
     def test_merge_existing_not_overwritten(self) -> None:
         register_builtin_models()
         original = ModelRegistry.get("qwen3:8b")
-        merge_discovered_models("ollama", ["qwen3:8b"])
+        merge_discovered_models("vllm", ["qwen3:8b"])
         assert ModelRegistry.get("qwen3:8b").name == original.name
 
 
@@ -60,4 +60,4 @@ class TestResolveModelIdForEngine:
         assert resolve_model_id_for_engine("custom/model", "mlx") == "custom/model"
 
     def test_non_mlx_engine_is_unchanged(self) -> None:
-        assert resolve_model_id_for_engine("qwen3.5:4b", "ollama") == "qwen3.5:4b"
+        assert resolve_model_id_for_engine("qwen3.5:4b", "vllm") == "qwen3.5:4b"

@@ -58,7 +58,7 @@ ultron ask "What is the capital of France?"
 | Option                        | Type    | Default    | Description                                           |
 |-------------------------------|---------|------------|-------------------------------------------------------|
 | `-m`, `--model MODEL`         | string  | auto       | Model to use for inference                             |
-| `-e`, `--engine ENGINE`       | string  | auto       | Engine backend (ollama, vllm, llamacpp, etc.)          |
+| `-e`, `--engine ENGINE`       | string  | auto       | Engine backend (llamacpp, vllm, sglang, etc.)          |
 | `-t`, `--temperature TEMP`    | float   | `0.7`      | Sampling temperature                                   |
 | `--max-tokens N`              | int     | `1024`     | Maximum tokens to generate                             |
 | `--json`                      | flag    | off        | Output raw JSON result instead of plain text           |
@@ -137,17 +137,10 @@ queries automatically use direct mode, overriding the configured default agent.
 If you explicitly select an agent, the image is
 ignored and a note is printed — re-run with `--agent ""` to force direct mode.
 
-The Ollama context window can be tuned for large images or long prompts with
-the `ULTRON_NUM_CTX` environment variable (default `16384`):
-
-```bash
-ULTRON_NUM_CTX=8192 ultron ask --screen "What's on my screen?"
-```
-
 !!! note "Keep vision on-device"
     Images are sensitive. Ultron prints a privacy warning before sending
     an image to a non-local engine, so a screenshot never leaves your machine
-    unnoticed. Use a local engine (e.g. `ollama` with `gemma3:4b`) to keep
+    unnoticed. Use a local engine (e.g. `llamacpp` with `gemma3:4b`) to keep
     vision fully local.
 
 ### JSON Output Format
@@ -202,9 +195,9 @@ ultron model list
 ┌─────────┬────────────────┬────────┬─────────┬──────┐
 │ Engine  │ Model          │ Params │ Context │ VRAM │
 ├─────────┼────────────────┼────────┼─────────┼──────┤
-│ ollama  │ qwen3:8b       │ 8B     │ 32,768  │ 6GB  │
-│ ollama  │ llama3.2:3b    │ 3B     │ 8,192   │ 3GB  │
-└─────────┴────────────────┴────────┴─────────┴──────┘
+│ llamacpp │ qwen3:8b      │ 8B     │ 32,768  │ 6GB  │
+│ llamacpp │ llama3.2:3b   │ 3B     │ 8,192   │ 3GB  │
+└──────────┴───────────────┴────────┴─────────┴──────┘
 ```
 
 ### `ultron model info <model>`
@@ -225,7 +218,7 @@ ultron model info qwen3:8b
 │ Context:      32,768                      │
 │ Quantization: none                        │
 │ Min VRAM:     6GB                         │
-│ Engines:      ollama, vllm                │
+│ Engines:      llamacpp, vllm              │
 │ Provider:     Alibaba                     │
 │ API Key:      not required                │
 └───────────────────────────────────────────┘
@@ -233,14 +226,13 @@ ultron model info qwen3:8b
 
 ### `ultron model pull <model>`
 
-Download a model via Ollama. Shows a progress bar during download.
+Download model weights for a local engine. For `llamacpp`/`mlx` it fetches the
+catalog's source repo from Hugging Face; `vllm`/`sglang` download when they first
+serve the model.
 
 ```bash
 ultron model pull qwen3:8b
 ```
-
-!!! note
-    The `pull` command requires a running Ollama instance. It connects to the Ollama API at the host configured in your `config.toml`.
 
 ---
 
@@ -393,7 +385,7 @@ ultron bench run -n 20                         # 20 samples per benchmark
 ultron bench run -b latency                    # Only the latency benchmark
 ultron bench run -b throughput -n 50 --json    # Throughput, 50 samples, JSON output
 ultron bench run -o results.jsonl              # Write JSONL results to file
-ultron bench run -m qwen3:8b -e ollama         # Specific model and engine
+ultron bench run -m qwen3:8b -e llamacpp       # Specific model and engine
 ```
 
 | Option                     | Type   | Default | Description                              |

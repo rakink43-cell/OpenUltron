@@ -1,31 +1,12 @@
 import { useState, useRef, useEffect, useCallback } from 'react';
-import { Search, Cpu, X, Download, Loader2, Trash2, Check, Cloud, Key, Eye, EyeOff } from 'lucide-react';
+import { Search, Cpu, X, Cloud, Key, Eye, EyeOff, RefreshCw } from 'lucide-react';
 import { useAppStore } from '../lib/store';
 import {
-  pullModel,
-  deleteModel,
   fetchModels,
-  preloadModel,
   isTauri,
   getCloudKeyStatus,
   saveCloudKey,
 } from '../lib/api';
-
-/** Popular models that users can download from the catalogue. */
-const CATALOGUE_MODELS = [
-  { id: 'qwen3.5:0.8b', size: '~1 GB', desc: 'Qwen 3.5 0.8B — fast, lightweight' },
-  { id: 'qwen3.5:2b', size: '~2.7 GB', desc: 'Qwen 3.5 2B' },
-  { id: 'qwen3.5:4b', size: '~3.4 GB', desc: 'Qwen 3.5 4B — recommended default' },
-  { id: 'qwen3.5:9b', size: '~6.6 GB', desc: 'Qwen 3.5 9B' },
-  { id: 'qwen3.5:27b', size: '~17 GB', desc: 'Qwen 3.5 27B' },
-  { id: 'qwen3.5:35b', size: '~24 GB', desc: 'Qwen 3.5 35B' },
-  { id: 'qwen3.5:122b', size: '~81 GB', desc: 'Qwen 3.5 122B — largest' },
-  { id: 'llama3.3:latest', size: '~4.9 GB', desc: 'Llama 3.3 8B' },
-  { id: 'mistral:latest', size: '~4.1 GB', desc: 'Mistral 7B' },
-  { id: 'gemma3:latest', size: '~3.3 GB', desc: 'Gemma 3 4B' },
-  { id: 'deepseek-r1:7b', size: '~4.7 GB', desc: 'DeepSeek R1 7B' },
-  { id: 'phi4:latest', size: '~9.1 GB', desc: 'Phi-4 14B' },
-];
 
 /** Cloud provider definitions */
 interface CloudProvider {
@@ -82,17 +63,14 @@ const CLOUD_PROVIDERS: CloudProvider[] = [
   },
 ];
 
-type Tab = 'installed' | 'catalogue' | 'cloud';
+type Tab = 'installed' | 'cloud';
 
 export function CommandPalette() {
   const [query, setQuery] = useState('');
   const [selectedIdx, setSelectedIdx] = useState(0);
   const [tab, setTab] = useState<Tab>('installed');
-  const [pulling, setPulling] = useState<string | null>(null);
-  const [pullError, setPullError] = useState<string | null>(null);
-  const [pullSuccess, setPullSuccess] = useState<string | null>(null);
-  const [deleting, setDeleting] = useState<string | null>(null);
-  const [customModel, setCustomModel] = useState('');
+  const [refreshing, setRefreshing] = useState(false);
+  const [refreshError, setRefreshError] = useState<string | null>(null);
   const [showKeys, setShowKeys] = useState<Record<string, boolean>>({});
   const [apiKeys, setApiKeys] = useState<Record<string, string>>({});
   const [cloudKeyStatus, setCloudKeyStatus] = useState<Record<string, boolean>>({});
@@ -106,7 +84,6 @@ export function CommandPalette() {
   const setModels = useAppStore((s) => s.setModels);
   const setCommandPaletteOpen = useAppStore((s) => s.setCommandPaletteOpen);
 
-  const installedIds = new Set(models.map((m) => m.id));
   const desktopKeyStorage = isTauri();
 
   const refreshCloudKeyStatus = useCallback(async () => {
@@ -126,11 +103,6 @@ export function CommandPalette() {
     ? (query
         ? models.filter((m) => m.id.toLowerCase().includes(query.toLowerCase()))
         : models)
-    : tab === 'catalogue'
-    ? CATALOGUE_MODELS.filter((m) =>
-        !installedIds.has(m.id) &&
-        (!query || m.id.toLowerCase().includes(query.toLowerCase()) || m.desc.toLowerCase().includes(query.toLowerCase()))
-      )
     : []; // cloud tab doesn't use filtered
 
   useEffect(() => {
@@ -145,86 +117,24 @@ export function CommandPalette() {
     setSelectedIdx(0);
   }, [query, tab]);
 
-  useEffect(() => {
-    if (pullSuccess) {
-      const t = setTimeout(() => setPullSuccess(null), 3000);
-      return () => clearTimeout(t);
-    }
-  }, [pullSuccess]);
-
-  const handleSelect = async (modelId: string, owner?: string) => {
-    const previousModel = selectedModel;
+  const handleSelect = (modelId: string) => {
+    // Model list is served by the configured endpoint; selecting a model is
+    // all that is needed — the server loads it on the next request.
     setSelectedModel(modelId);
     setCommandPaletteOpen(false);
-
-    if (modelId !== previousModel) {
-      const { setModelLoading, addLogEntry } = useAppStore.getState();
-      setModelLoading(true);
-      addLogEntry({ timestamp: Date.now(), level: 'info', category: 'model', message: `Switching to ${modelId}...` });
-      try {
-        await preloadModel(modelId, owner);
-        addLogEntry({ timestamp: Date.now(), level: 'info', category: 'model', message: `${modelId} loaded` });
-      } catch (e: any) {
-        addLogEntry({ timestamp: Date.now(), level: 'error', category: 'model', message: `Failed to load ${modelId}: ${e.message}` });
-      } finally {
-        setModelLoading(false);
-      }
-    }
   };
 
   const refreshModels = async () => {
+    setRefreshing(true);
+    setRefreshError(null);
     try {
       const m = await fetchModels();
       setModels(m);
-    } catch {}
-  };
-
-  const handlePull = async (modelId: string) => {
-    setPulling(modelId);
-    setPullError(null);
-    try {
-      await pullModel(modelId);
-      setPullSuccess(modelId);
-      useAppStore.getState().addLogEntry({
-        timestamp: Date.now(), level: 'info', category: 'model',
-        message: `Downloaded ${modelId}`,
-      });
-      await refreshModels();
-      setSelectedModel(modelId);
     } catch (e: any) {
-      setPullError(e.message || 'Download failed');
-      useAppStore.getState().addLogEntry({
-        timestamp: Date.now(), level: 'error', category: 'model',
-        message: `Download failed for ${modelId}: ${e.message}`,
-      });
+      setRefreshError(e?.message || 'Failed to refresh models');
     } finally {
-      setPulling(null);
+      setRefreshing(false);
     }
-  };
-
-  const handleDelete = async (modelId: string) => {
-    setDeleting(modelId);
-    try {
-      await deleteModel(modelId);
-      useAppStore.getState().addLogEntry({
-        timestamp: Date.now(), level: 'info', category: 'model',
-        message: `Deleted ${modelId}`,
-      });
-      await refreshModels();
-      if (selectedModel === modelId) {
-        const remaining = models.filter((m) => m.id !== modelId);
-        if (remaining.length > 0) setSelectedModel(remaining[0].id);
-      }
-    } catch {} finally {
-      setDeleting(null);
-    }
-  };
-
-  const handleCustomPull = async () => {
-    const name = customModel.trim();
-    if (!name) return;
-    await handlePull(name);
-    setCustomModel('');
   };
 
   const handleSaveKey = async (provider: CloudProvider, value: string) => {
@@ -265,13 +175,12 @@ export function CommandPalette() {
     } else if (e.key === 'Enter' && tab === 'installed' && filtered.length > 0) {
       e.preventDefault();
       const model = filtered[selectedIdx] as (typeof models)[number];
-      handleSelect(model.id, model.owned_by);
+      handleSelect(model.id);
     }
   };
 
   const TAB_LABELS: Record<Tab, string> = {
-    installed: `Installed Models (${models.length})`,
-    catalogue: 'Download',
+    installed: `Models (${models.length})`,
     cloud: 'Cloud Models',
   };
 
@@ -293,7 +202,7 @@ export function CommandPalette() {
       >
         {/* Tabs */}
         <div className="flex" style={{ borderBottom: '1px solid var(--color-border)' }}>
-          {(['installed', 'catalogue', 'cloud'] as Tab[]).map((t) => (
+          {(['installed', 'cloud'] as Tab[]).map((t) => (
             <button
               key={t}
               onClick={() => setTab(t)}
@@ -322,7 +231,7 @@ export function CommandPalette() {
               value={query}
               onChange={(e) => setQuery(e.target.value)}
               onKeyDown={handleKeyDown}
-              placeholder={tab === 'installed' ? 'Search installed models...' : 'Search models to download...'}
+              placeholder="Search available models..."
               className="flex-1 bg-transparent outline-none text-sm"
               style={{ color: 'var(--color-text)' }}
             />
@@ -337,14 +246,9 @@ export function CommandPalette() {
         )}
 
         {/* Status messages */}
-        {pullError && (
+        {refreshError && (
           <div className="px-4 py-2 text-xs" style={{ color: 'var(--color-error)', background: 'rgba(220,38,38,0.05)' }}>
-            {pullError}
-          </div>
-        )}
-        {pullSuccess && (
-          <div className="px-4 py-2 text-xs flex items-center gap-1.5" style={{ color: 'var(--color-success)', background: 'color-mix(in srgb, var(--color-success) 5%, transparent)' }}>
-            <Check size={12} /> Downloaded {pullSuccess} successfully
+            {refreshError}
           </div>
         )}
         {tab === 'cloud' && cloudKeyError && (
@@ -359,14 +263,13 @@ export function CommandPalette() {
             filtered.length === 0 ? (
               <div className="px-4 py-6 text-center text-sm" style={{ color: 'var(--color-text-tertiary)' }}>
                 {models.length === 0
-                  ? 'No models available — switch to "Download" to get started'
+                  ? 'No models available — check your inference endpoint or add a cloud API key'
                   : 'No matching models'}
               </div>
             ) : (
               (filtered as typeof models).map((model, idx) => {
                 const isActive = model.id === selectedModel;
                 const isSelected = idx === selectedIdx;
-                const isDeleting = deleting === model.id;
                 return (
                   <div
                     key={model.id}
@@ -375,7 +278,7 @@ export function CommandPalette() {
                     onMouseEnter={() => setSelectedIdx(idx)}
                   >
                     <button
-                      onClick={() => handleSelect(model.id, model.owned_by)}
+                      onClick={() => handleSelect(model.id)}
                       className="flex items-center gap-3 flex-1 min-w-0 text-left cursor-pointer"
                       style={{ background: 'none', border: 'none', padding: 0 }}
                     >
@@ -395,73 +298,10 @@ export function CommandPalette() {
                         </span>
                       )}
                     </button>
-                    {model.owned_by !== 'litellm' && (
-                      <button
-                        onClick={() => handleDelete(model.id)}
-                        disabled={isDeleting}
-                        className="p-1 rounded transition-colors cursor-pointer"
-                        style={{ color: 'var(--color-text-tertiary)', opacity: 0 }}
-                        title="Delete model"
-                        onMouseEnter={(e) => { e.currentTarget.style.opacity = '1'; e.currentTarget.style.color = 'var(--color-error)'; }}
-                        onMouseLeave={(e) => { e.currentTarget.style.opacity = '0'; e.currentTarget.style.color = 'var(--color-text-tertiary)'; }}
-                      >
-                        {isDeleting ? <Loader2 size={14} className="animate-spin" /> : <Trash2 size={14} />}
-                      </button>
-                    )}
                   </div>
                 );
               })
             )
-          ) : tab === 'catalogue' ? (
-            <>
-              {(filtered as typeof CATALOGUE_MODELS).map((model) => {
-                const isPulling = pulling === model.id;
-                const justInstalled = pullSuccess === model.id;
-                return (
-                  <div key={model.id} className="flex items-center gap-3 w-full px-4 py-2.5">
-                    <Download size={16} style={{ color: 'var(--color-text-tertiary)' }} />
-                    <div className="flex-1 min-w-0">
-                      <div className="text-sm truncate" style={{ color: 'var(--color-text)' }}>{model.id}</div>
-                      <div className="text-[11px]" style={{ color: 'var(--color-text-tertiary)' }}>{model.desc} &middot; {model.size}</div>
-                    </div>
-                    <button
-                      onClick={() => handlePull(model.id)}
-                      disabled={isPulling || !!pulling}
-                      className="flex items-center gap-1.5 px-3 py-1 rounded-lg text-xs font-medium cursor-pointer"
-                      style={{
-                        background: justInstalled ? 'var(--color-accent-subtle)' : 'var(--color-accent)',
-                        color: justInstalled ? 'var(--color-accent)' : 'var(--color-on-accent)',
-                        opacity: (isPulling || (pulling && !isPulling)) ? 0.5 : 1,
-                      }}
-                    >
-                      {isPulling ? <><Loader2 size={12} className="animate-spin" /> Downloading...</> :
-                       justInstalled ? <><Check size={12} /> Installed</> :
-                       <><Download size={12} /> Download</>}
-                    </button>
-                  </div>
-                );
-              })}
-              <div className="px-4 py-3 mt-1" style={{ borderTop: '1px solid var(--color-border)' }}>
-                <div className="text-[11px] mb-2" style={{ color: 'var(--color-text-tertiary)' }}>Or enter any Ollama model name:</div>
-                <div className="flex gap-2">
-                  <input
-                    type="text" value={customModel}
-                    onChange={(e) => setCustomModel(e.target.value)}
-                    onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); handleCustomPull(); } }}
-                    placeholder="e.g. codellama:7b"
-                    className="flex-1 text-sm px-3 py-1.5 rounded-lg outline-none"
-                    style={{ background: 'var(--color-bg-secondary)', color: 'var(--color-text)', border: '1px solid var(--color-border)' }}
-                  />
-                  <button
-                    onClick={handleCustomPull} disabled={!customModel.trim() || !!pulling}
-                    className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium cursor-pointer"
-                    style={{ background: 'var(--color-accent)', color: 'var(--color-on-accent)', opacity: (!customModel.trim() || pulling) ? 0.5 : 1 }}
-                  >
-                    <Download size={12} /> Pull
-                  </button>
-                </div>
-              </div>
-            </>
           ) : (
             /* ── Cloud Models tab ── */
             <div className="px-4 py-2">
@@ -574,8 +414,6 @@ export function CommandPalette() {
               <span><kbd className="font-mono">Enter</kbd> Select</span>
               <span><kbd className="font-mono">Esc</kbd> Close</span>
             </>
-          ) : tab === 'catalogue' ? (
-            <span>Models are downloaded from the Ollama registry</span>
           ) : (
             <span>API keys are stored locally and never sent to Ultron servers</span>
           )}

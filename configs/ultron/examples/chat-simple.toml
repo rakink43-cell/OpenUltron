@@ -1,7 +1,7 @@
 # Simple Chat — lightweight conversational AI, no tools
 # Copy to ~/.openjarvis/config.toml
 #
-# The fastest setup: just Ollama + a model.
+# The fastest setup: just llama.cpp (or another local engine) + a model.
 #
 # Usage:
 #   ultron ask "What is quantum computing?"
@@ -9,7 +9,7 @@
 #   ultron serve                 # start API server for browser/desktop app
 
 [engine]
-default = "ollama"
+default = "llamacpp"
 
 [intelligence]
 default_model = "qwen3.5:4b"       # Fast and lightweight

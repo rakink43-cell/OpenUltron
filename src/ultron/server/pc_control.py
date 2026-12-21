@@ -165,8 +165,6 @@ _PROTECTED = {
     "pythonw",
     "node",
     "uv",
-    "ollama",
-    "ollama app",
     "llama-server",
     "ultron",
     "msmpeng",
