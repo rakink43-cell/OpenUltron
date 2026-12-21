@@ -103,6 +103,13 @@ class ApprovalRequired(StepStopped):
     detail = "Paused. Waiting for approval."
 
 
+class StepTimedOut(EmployeeError):
+    """The step exceeded its time budget (approval or inference deadline)."""
+
+    code = "timed_out"
+    detail = "The action timed out."
+
+
 __all__ = [
     "ApprovalRequired",
     "AttemptLimitError",
@@ -116,5 +123,6 @@ __all__ = [
     "StaleTargetError",
     "StepFailed",
     "StepStopped",
+    "StepTimedOut",
     "UnverifiedInputError",
 ]

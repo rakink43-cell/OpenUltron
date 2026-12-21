@@ -50,7 +50,7 @@ def wait_for_execution(
     """Poll until an execution reaches a final status; return its snapshot."""
     import time
 
-    final = {"completed", "stopped", "cancelled", "failed"}
+    final = {"completed", "failed", "timed_out", "cancelled"}
     deadline = time.monotonic() + timeout
     while True:
         record = service.get_execution(execution_id)
@@ -72,7 +72,7 @@ def wait_for_approval(
         record = service.get_execution(execution_id)
         if record["status"] == "awaiting_approval":
             return record
-        if record["status"] in {"completed", "stopped", "cancelled", "failed"}:
+        if record["status"] in {"completed", "failed", "timed_out", "cancelled"}:
             raise AssertionError(f"execution ended without approval prompt: {record}")
         if time.monotonic() >= deadline:
             raise AssertionError(f"execution never asked for approval: {record}")

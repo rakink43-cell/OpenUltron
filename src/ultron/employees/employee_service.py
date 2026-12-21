@@ -8,6 +8,16 @@ stopped``) in SQLite, and can pause for approval or be cancelled.
 Step ``text`` bodies are kept in memory only and are never written to the
 database or returned by the status API. Failures are recorded and returned as
 fixed sentences, so provider text and credentials cannot leak through status.
+
+Execution lifecycle: ``queued -> assigned -> running -> completed`` (or
+``failed`` / ``timed_out`` / ``cancelled``; ``awaiting_approval`` pauses a
+running execution). Assignment is an atomic compare-and-set in SQLite, and a
+service-wide concurrency cap bounds active executions.
+
+Built-in handlers (``inspect``, ``write_document``, …) are purely local. The
+``ai_task`` handler is the separate path that dispatches through the real
+inference engine under the deadline/rate-limit/capability/audit gates (see
+:mod:`ultron.employees.employee_ai`).
 """
 
 from __future__ import annotations
@@ -21,6 +31,10 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Callable, Optional
 
+from ultron.employees.employee_ai import (
+    DEFAULT_AI_TASK_TIMEOUT_SECONDS,
+    execute_ai_task,
+)
 from ultron.employees.employee_artifacts import (
     ArtifactValidationError,
     decode_png,
@@ -39,6 +53,7 @@ from ultron.employees.employee_errors import (
     ExecutionNotFound,
     StepFailed,
     StepStopped,
+    StepTimedOut,
 )
 from ultron.employees.employee_guard import (
     OUTCOME_RUNNING,
@@ -58,22 +73,28 @@ from ultron.employees.employee_policy import (
     evaluate_step,
     validate_review_mode,
 )
+from ultron.employees.employee_roles import EMPLOYEE_ROLES, role_by_profile
 from ultron.employees.employee_steps import MAX_STEPS, parse_steps, step_to_dict
 from ultron.employees.employee_store import (
+    ACTIVE_STATUSES,
     APPROVAL_APPROVED,
     APPROVAL_DENIED,
     EXEC_AWAITING_APPROVAL,
     EXEC_CANCELLED,
     EXEC_COMPLETED,
+    EXEC_FAILED,
     EXEC_RUNNING,
-    EXEC_STOPPED,
+    EXEC_TIMED_OUT,
     EmployeeStore,
+    StatusTransitionError,
 )
 
 logger = logging.getLogger(__name__)
 
 DEFAULT_APPROVAL_TIMEOUT_SECONDS = 300.0
 MAX_TASK_LENGTH = 2000
+DEFAULT_MAX_CONCURRENT_EXECUTIONS = 8
+MAX_CONCURRENT_EXECUTIONS_LIMIT = 64
 _APPROVAL_POLL_SECONDS = 0.02
 
 # Step handlers receive (step, run context) and return an optional artifact
@@ -87,6 +108,8 @@ class _Run:
     employee_id: str
     review_mode: str
     steps: list[StepSpec]
+    employee_name: str = ""
+    employee_role: str = ""
     guard: StepGuard = field(default_factory=StepGuard)
     approval_event: threading.Event = field(default_factory=threading.Event)
     approval_decision: Optional[str] = None
@@ -107,14 +130,33 @@ class EmployeeService:
         approval_timeout_seconds: float = DEFAULT_APPROVAL_TIMEOUT_SECONDS,
         handlers: Optional[dict[str, StepHandler]] = None,
         document_folder: str = "documents",
+        engine: Any = None,
+        model: str = "",
+        rate_limiter: Any = None,
+        audit_logger: Any = None,
+        max_concurrent_executions: int = DEFAULT_MAX_CONCURRENT_EXECUTIONS,
+        ai_task_timeout_seconds: float = DEFAULT_AI_TASK_TIMEOUT_SECONDS,
     ) -> None:
         self.store = store if store is not None else EmployeeStore()
         self._owns_store = store is None
         self.capability_policy = capability_policy
         self._approval_timeout = float(approval_timeout_seconds)
         self._document_folder = document_folder
+        self.engine = engine
+        self.model = model
+        self.rate_limiter = rate_limiter
+        self.audit_logger = audit_logger
+        self._max_concurrent = max(
+            1,
+            min(
+                int(max_concurrent_executions),
+                MAX_CONCURRENT_EXECUTIONS_LIMIT,
+            ),
+        )
+        self._ai_task_timeout = max(float(ai_task_timeout_seconds), 0.01)
         self._lock = threading.RLock()
         self._runs: dict[str, _Run] = {}
+        # Built-in local handlers. These never call a model provider.
         self._handlers: dict[str, StepHandler] = {
             "inspect": self._handle_inspect,
             "wait": self._handle_wait,
@@ -126,6 +168,11 @@ class EmployeeService:
         }
         if handlers:
             self._handlers.update(handlers)
+        # Engine-executed handler, registered separately so the built-in map
+        # stays purely local.
+        self._ai_handlers: dict[str, StepHandler] = {
+            "ai_task": self._handle_ai_task,
+        }
 
     # -- lifecycle ------------------------------------------------------------
 
@@ -140,7 +187,12 @@ class EmployeeService:
             self.store.close()
 
     def create_employee(
-        self, *, name: str, role: str = "", review_mode: str = DEFAULT_REVIEW_MODE
+        self,
+        *,
+        name: str,
+        role: str = "",
+        review_mode: str = DEFAULT_REVIEW_MODE,
+        profile: str = "",
     ) -> dict[str, Any]:
         cleaned_name = (name or "").strip()
         if not cleaned_name or len(cleaned_name) > 80:
@@ -148,10 +200,54 @@ class EmployeeService:
         cleaned_role = (role or "").strip()
         if len(cleaned_role) > 200:
             raise EmployeeError("Invalid role.", code="invalid_role")
+        cleaned_profile = (profile or "").strip()
+        if cleaned_profile and (
+            len(cleaned_profile) > 80 or role_by_profile(cleaned_profile) is None
+        ):
+            raise EmployeeError("Unknown employee profile.", code="invalid_profile")
         mode = validate_review_mode(review_mode or DEFAULT_REVIEW_MODE)
-        return self.store.create_employee(
-            name=cleaned_name, role=cleaned_role, review_mode=mode
-        ).to_dict()
+        from ultron.employees.employee_store import ProfileConflictError
+
+        try:
+            return self.store.create_employee(
+                name=cleaned_name,
+                role=cleaned_role,
+                review_mode=mode,
+                profile=cleaned_profile,
+            ).to_dict()
+        except ProfileConflictError:
+            raise EmployeeError(
+                "An employee already uses this profile.", code="invalid_profile"
+            ) from None
+
+    def seed_role_profiles(self) -> list[dict[str, Any]]:
+        """Ensure the ten built-in role profiles exist; idempotent.
+
+        Seeding is keyed by the fixed ``profile`` id, so calling this on a
+        database that already holds employees (including 50–100 custom ones)
+        only inserts the missing built-in roles and never duplicates or
+        rewrites a user's employee.
+        """
+        from ultron.employees.employee_store import ProfileConflictError
+
+        created: list[dict[str, Any]] = []
+        for role in EMPLOYEE_ROLES:
+            existing = self.store.find_employee_by_profile(role.profile)
+            if existing is not None:
+                continue
+            try:
+                created.append(
+                    self.store.create_employee(
+                        name=role.name,
+                        role=role.role,
+                        review_mode=role.review_mode,
+                        profile=role.profile,
+                    ).to_dict()
+                )
+            except ProfileConflictError:
+                # Another seeder inserted this profile first; it exists now.
+                continue
+        return created
 
     def list_employees(self) -> list[dict[str, Any]]:
         return [record.to_dict() for record in self.store.list_employees()]
@@ -177,19 +273,26 @@ class EmployeeService:
         if len(task) > MAX_TASK_LENGTH:
             raise EmployeeError("Task is too long.", code="invalid_task")
         parsed = parse_steps(steps)
-        execution_id = self.store.create_execution(
-            employee_id=employee_id,
-            task=task.strip(),
-            review_mode=mode,
-            steps=[step_to_dict(step) for step in parsed],
-        )
-        run = _Run(
-            execution_id=execution_id,
-            employee_id=employee_id,
-            review_mode=mode,
-            steps=parsed,
-        )
         with self._lock:
+            if self.store.count_active_executions() >= self._max_concurrent:
+                raise EmployeeError(
+                    "Too many executions are already running. Try again later.",
+                    code="capacity_exceeded",
+                )
+            execution_id = self.store.create_execution(
+                employee_id=employee_id,
+                task=task.strip(),
+                review_mode=mode,
+                steps=[step_to_dict(step) for step in parsed],
+            )
+            run = _Run(
+                execution_id=execution_id,
+                employee_id=employee_id,
+                review_mode=mode,
+                steps=parsed,
+                employee_name=employee.name,
+                employee_role=employee.role,
+            )
             self._runs[execution_id] = run
         thread = threading.Thread(
             target=self._run,
@@ -233,18 +336,24 @@ class EmployeeService:
                 # the response shows the final state when it can.
                 thread.join(timeout=2.0)
         else:
-            # No live worker (process restarted or already finished): a
-            # queued/paused record can still be marked stopped safely.
-            if record["status"] in {"queued", EXEC_RUNNING, EXEC_AWAITING_APPROVAL}:
-                self.store.update_execution(
-                    execution_id,
-                    status=EXEC_CANCELLED,
-                    outcome=OUTCOME_STOPPED,
-                    finished_at=_now(),
-                    error_code="cancelled",
-                    error_detail="Execution cancelled.",
-                    pending_index=None,
-                )
+            # No live worker (process restarted or already finished): an
+            # active record (queued, assigned, running or paused) can still be
+            # cancelled safely. A queued row transitions directly to
+            # cancelled; assigned/running/paused rows too. The single-statement
+            # WHERE-clause check in the store makes this race-free.
+            if record["status"] in ACTIVE_STATUSES:
+                try:
+                    self.store.update_execution(
+                        execution_id,
+                        status=EXEC_CANCELLED,
+                        outcome=OUTCOME_STOPPED,
+                        finished_at=_now(),
+                        error_code="cancelled",
+                        error_detail="Execution cancelled.",
+                        pending_index=None,
+                    )
+                except StatusTransitionError:
+                    pass
         return self.get_execution(execution_id)
 
     def decide_approval(
@@ -284,23 +393,49 @@ class EmployeeService:
 
     # -- workers --------------------------------------------------------------
 
+    def _transition(self, execution_id: str, **fields: Any) -> bool:
+        """Apply a lifecycle transition; return ``False`` if it was stale.
+
+        A concurrent cancel (or any other terminal transition) may have moved
+        the execution first. That is not an error for the worker — it simply
+        stops writing status to a finished execution.
+        """
+        try:
+            self.store.update_execution(execution_id, **fields)
+            return True
+        except StatusTransitionError:
+            logger.debug(
+                "employee execution %s skipped stale status update", execution_id
+            )
+            return False
+
     def _run(self, run: _Run) -> None:
         execution_id = run.execution_id
         progress = Progress(len(run.steps))
         try:
-            self.store.update_execution(
+            # Atomic compare-and-set: only one worker can move a queued
+            # execution to ``assigned``. A second worker, thread or process
+            # sees the row already claimed and exits without doing the work.
+            claimed = self.store.claim_queued_execution(
+                execution_id, claimed_by=run.thread.name if run.thread else ""
+            )
+            if not claimed:
+                return
+            if not self._transition(
                 execution_id,
                 status=EXEC_RUNNING,
                 outcome=OUTCOME_RUNNING,
                 progress_json=_json(progress.snapshot()),
                 next_step=0,
-            )
+            ):
+                return
             for idx, step in enumerate(run.steps):
                 if run.guard.cancel.cancelled:
                     break
                 self.store.update_execution(execution_id, next_step=idx)
                 snapshot = progress.mark(idx, STEP_RUNNING)
-                self._persist(run, progress, snapshot, EXEC_RUNNING)
+                if not self._persist(run, progress, snapshot, EXEC_RUNNING):
+                    return
                 self.store.set_step_state(execution_id, idx, STEP_RUNNING)
 
                 decision = evaluate_step(
@@ -359,13 +494,14 @@ class EmployeeService:
                 self.store.set_step_state(
                     execution_id, idx, STEP_VERIFIED, verified=True
                 )
-                self._persist(run, progress, snapshot, EXEC_RUNNING)
+                if not self._persist(run, progress, snapshot, EXEC_RUNNING):
+                    return
 
             if run.guard.cancel.cancelled:
                 self._finish_cancelled(run, progress)
                 return
             snapshot = progress.snapshot()
-            self.store.update_execution(
+            self._transition(
                 execution_id,
                 status=EXEC_COMPLETED,
                 outcome=snapshot["outcome"],
@@ -378,9 +514,9 @@ class EmployeeService:
         except Exception:  # noqa: BLE001 - fixed detail, never raw exception text
             logger.warning("employee execution %s failed unexpectedly", execution_id)
             snapshot = progress.snapshot()
-            self.store.update_execution(
+            self._transition(
                 execution_id,
-                status=EXEC_STOPPED,
+                status=EXEC_FAILED,
                 outcome=OUTCOME_STOPPED,
                 progress_json=_json(snapshot),
                 finished_at=_now(),
@@ -428,16 +564,16 @@ class EmployeeService:
                     progress,
                     idx,
                     detail_code="approval_timeout",
-                    detail="Approval was not given. Execution stopped.",
+                    detail="Approval was not given. Execution timed out.",
                 )
-                self.store.update_execution(
+                self._transition(
                     execution_id,
-                    status=EXEC_STOPPED,
+                    status=EXEC_TIMED_OUT,
                     outcome=progress.snapshot()["outcome"],
                     progress_json=_json(progress.snapshot()),
                     finished_at=_now(),
                     error_code="approval_timeout",
-                    error_detail="Approval was not given. Execution stopped.",
+                    error_detail="Approval was not given. Execution timed out.",
                     pending_index=None,
                 )
                 return False
@@ -453,9 +589,9 @@ class EmployeeService:
                 detail_code="approval_denied",
                 detail="The step was not approved. Execution stopped.",
             )
-            self.store.update_execution(
+            self._transition(
                 execution_id,
-                status=EXEC_STOPPED,
+                status=EXEC_FAILED,
                 outcome=progress.snapshot()["outcome"],
                 progress_json=_json(progress.snapshot()),
                 finished_at=_now(),
@@ -476,6 +612,14 @@ class EmployeeService:
             )
         except ApprovalRequired:
             return False
+        # Resume the run: awaiting_approval -> running.
+        self._persist(
+            run,
+            progress,
+            progress.snapshot(),
+            EXEC_RUNNING,
+            pending_index=None,
+        )
         return True
 
     def _execute_step(
@@ -483,7 +627,7 @@ class EmployeeService:
     ) -> Optional[dict[str, Any]]:
         run.guard.require_not_cancelled()
         run.guard.attempts.claim(step)
-        handler = self._handlers.get(step.action)
+        handler = self._handlers.get(step.action) or self._ai_handlers.get(step.action)
         if handler is None:
             raise StepStopped(
                 "No handler is configured for this action.",
@@ -555,6 +699,39 @@ class EmployeeService:
             ).encode("utf-8"),
         }
 
+    # -- engine-executed handler (separate from built-in local handlers) -----
+
+    def _handle_ai_task(self, step: StepSpec, run: _Run) -> dict[str, Any]:
+        """Dispatch one ``ai_task`` step through the real inference engine.
+
+        This runs after the step already passed the capability and review
+        policy. The call is bounded by the inference deadline, rate limited
+        per employee identity, audited, and its failure detail is a fixed
+        sentence (never raw provider text).
+        """
+        prompt = step.text
+        if not prompt.strip():
+            raise EmployeeError("AI task prompt is required.", code="invalid_step")
+        filename = validate_document_name(step.target or "ai-output.md")
+        content = execute_ai_task(
+            self.engine,
+            model=self.model,
+            employee_id=run.employee_id,
+            employee_name=run.employee_name,
+            employee_role=run.employee_role,
+            prompt=prompt,
+            timeout_seconds=self._ai_task_timeout,
+            rate_limiter=self.rate_limiter,
+            audit_logger=self.audit_logger,
+            cancel_wait=run.guard.cancel.wait,
+        )
+        return {
+            "kind": "ai_output",
+            "filename": filename,
+            "folder": self._document_folder,
+            "data": content.encode("utf-8"),
+        }
+
     # -- persistence helpers --------------------------------------------------
 
     def _save_artifact(self, run: _Run, idx: int, artifact: dict[str, Any]) -> None:
@@ -581,14 +758,14 @@ class EmployeeService:
         status: str,
         *,
         pending_index: Optional[int] = None,
-    ) -> None:
+    ) -> bool:
         fields: dict[str, Any] = {
             "status": status,
             "outcome": snapshot["outcome"],
             "progress_json": _json(snapshot),
             "pending_index": pending_index,
         }
-        self.store.update_execution(run.execution_id, **fields)
+        return self._transition(run.execution_id, **fields)
 
     def _finish_cancelled(self, run: _Run, progress: Progress) -> None:
         execution_id = run.execution_id
@@ -603,7 +780,7 @@ class EmployeeService:
                     detail="Execution cancelled.",
                 )
         snapshot = progress.snapshot()
-        self.store.update_execution(
+        self._transition(
             execution_id,
             status=EXEC_CANCELLED,
             outcome=OUTCOME_STOPPED,
@@ -624,9 +801,10 @@ class EmployeeService:
             run.execution_id, idx, STEP_FAILED, detail_code=code, detail=detail
         )
         snapshot = progress.snapshot()
-        self.store.update_execution(
+        terminal = EXEC_TIMED_OUT if isinstance(exc, StepTimedOut) else EXEC_FAILED
+        self._transition(
             run.execution_id,
-            status=EXEC_STOPPED,
+            status=terminal,
             outcome=snapshot["outcome"],
             progress_json=_json(snapshot),
             finished_at=_now(),
@@ -653,9 +831,9 @@ class EmployeeService:
         detail = "Execution stopped."
         self._stop_step(run, progress, idx, detail_code=code, detail=detail)
         snapshot = progress.snapshot()
-        self.store.update_execution(
+        self._transition(
             run.execution_id,
-            status=EXEC_STOPPED,
+            status=EXEC_FAILED,
             outcome=snapshot["outcome"],
             progress_json=_json(snapshot),
             finished_at=_now(),
@@ -680,7 +858,7 @@ class EmployeeService:
                 "File missing or changed. Select it again.",
                 code="artifact_changed",
             ) from exc
-        if record.kind not in {"document", "email_draft"}:
+        if record.kind not in {"document", "email_draft", "ai_output"}:
             raise EmployeeError(
                 "Artifact content is not readable here.", code="artifact_unreadable"
             )

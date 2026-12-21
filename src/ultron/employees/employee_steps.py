@@ -39,6 +39,7 @@ ALLOWED_ACTIONS = frozenset(
         "write_document",
         "save_screenshot",
         "draft_email",
+        "ai_task",
         "attach_file",
         "upload",
         "send",

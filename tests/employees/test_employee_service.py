@@ -19,7 +19,12 @@ from ultron.employees.employee_errors import (
     ExecutionNotFound,
 )
 from ultron.employees.employee_service import EmployeeService
-from ultron.employees.employee_store import EXEC_COMPLETED, EXEC_STOPPED, EmployeeStore
+from ultron.employees.employee_store import (
+    EXEC_COMPLETED,
+    EXEC_FAILED,
+    EXEC_TIMED_OUT,
+    EmployeeStore,
+)
 from ultron.security.capabilities import CapabilityPolicy
 
 PNG_DATA_URL = (
@@ -142,7 +147,7 @@ class TestExecutionFlow:
         wait_for_approval(service, started["id"])
         service.decide_approval(started["id"], 0, decision="denied")
         final = wait_for_execution(service, started["id"])
-        assert final["status"] == EXEC_STOPPED
+        assert final["status"] == EXEC_FAILED
         assert final["outcome"] == "stopped"
         assert final["error_code"] == "approval_denied"
         assert final["steps"][0]["state"] == "stopped"
@@ -184,10 +189,10 @@ class TestExecutionFlow:
                 steps=[{"action": "write_document", "target": "r.md", "text": "x"}],
             )
             final = wait_for_execution(service, started["id"])
-            assert final["status"] == EXEC_STOPPED
+            assert final["status"] == EXEC_TIMED_OUT
             assert final["error_code"] == "approval_timeout"
             assert final["error_detail"] == (
-                "Approval was not given. Execution stopped."
+                "Approval was not given. Execution timed out."
             )
         finally:
             service.close()
@@ -293,7 +298,7 @@ class TestFailureAndProgress:
         ]
         started = service.start_execution(employee_id, task="Draft", steps=steps)
         final = wait_for_execution(service, started["id"])
-        assert final["status"] == EXEC_STOPPED
+        assert final["status"] == EXEC_FAILED
         assert final["outcome"] == "partial"
         assert final["error_code"] == "duplicate_action"
         assert [s["state"] for s in final["steps"]] == [
@@ -314,7 +319,7 @@ class TestFailureAndProgress:
             steps=[{"action": "click", "target": "Settings"}],
         )
         final = wait_for_execution(service, started["id"])
-        assert final["status"] == EXEC_STOPPED
+        assert final["status"] == EXEC_FAILED
         assert final["error_code"] == "action_unavailable"
         assert final["steps"][0]["state"] == "failed"
 
@@ -363,7 +368,7 @@ class TestFailureAndProgress:
                 steps=[{"action": "write_document", "target": "r.md", "text": "x"}],
             )
             final = wait_for_execution(service, started["id"])
-            assert final["status"] == EXEC_STOPPED
+            assert final["status"] == EXEC_FAILED
             assert final["error_code"] == "capability_denied"
             assert final["error_detail"] == ("Action is not allowed for this employee.")
             assert final["approvals"] == []

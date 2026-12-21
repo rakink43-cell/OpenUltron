@@ -107,6 +107,7 @@ _REVIEWED_ACTIONS = frozenset(
         "save_screenshot",
         "write_document",
         "draft_email",
+        "ai_task",
         "attach_file",
         "upload",
         "send",
@@ -125,6 +126,7 @@ _ACTION_CAPABILITIES: dict[str, tuple[Capability, ...]] = {
     "attach_file": (Capability.FILE_READ,),
     "send": (Capability.CHANNEL_SEND, Capability.NETWORK_FETCH),
     "draft_email": (Capability.NETWORK_FETCH,),
+    "ai_task": (Capability.NETWORK_FETCH,),
     "upload": (Capability.NETWORK_FETCH,),
     "open": (Capability.NETWORK_FETCH,),
 }
@@ -273,6 +275,10 @@ def asks_for_approval(step: StepSpec, mode: str = DEFAULT_REVIEW_MODE) -> bool:
     """Return whether *step* must be explicitly approved under *mode*."""
     mode = validate_review_mode(mode)
     if step.effect == "send" or step.action == "send":
+        return True
+    # An AI task sends the prompt to an external model provider, so it always
+    # asks regardless of review mode.
+    if step.action == "ai_task":
         return True
     kind = risk_kind(step)
     if mode == "matters":

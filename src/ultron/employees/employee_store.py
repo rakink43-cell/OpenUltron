@@ -10,6 +10,7 @@ status API cannot echo credentials or upstream provider text.
 from __future__ import annotations
 
 import json
+import logging
 import sqlite3
 import threading
 import uuid
@@ -21,16 +22,77 @@ from typing import Any, Optional
 from ultron.core.paths import get_config_dir
 from ultron.security.file_utils import secure_create
 
+logger = logging.getLogger(__name__)
+
 EXEC_QUEUED = "queued"
+EXEC_ASSIGNED = "assigned"
 EXEC_RUNNING = "running"
 EXEC_AWAITING_APPROVAL = "awaiting_approval"
 EXEC_COMPLETED = "completed"
-EXEC_STOPPED = "stopped"
-EXEC_CANCELLED = "cancelled"
 EXEC_FAILED = "failed"
+EXEC_TIMED_OUT = "timed_out"
+EXEC_CANCELLED = "cancelled"
+# Legacy terminal value written by earlier releases; kept readable so old rows
+# still load, but no new execution is ever moved to it.
+EXEC_STOPPED = "stopped"
+
+ACTIVE_STATUSES = (
+    EXEC_QUEUED,
+    EXEC_ASSIGNED,
+    EXEC_RUNNING,
+    EXEC_AWAITING_APPROVAL,
+)
+FINAL_STATUSES = (
+    EXEC_COMPLETED,
+    EXEC_FAILED,
+    EXEC_TIMED_OUT,
+    EXEC_CANCELLED,
+)
+
+# Statuses an execution may move to from each state. Transitions are enforced
+# by ``EmployeeStore.update_execution`` so a worker can never skip the
+# queued -> assigned -> running lifecycle or reopen a finished execution.
+ALLOWED_TRANSITIONS: dict[str, frozenset[str]] = {
+    EXEC_QUEUED: frozenset({EXEC_ASSIGNED, EXEC_CANCELLED}),
+    EXEC_ASSIGNED: frozenset(
+        {EXEC_RUNNING, EXEC_FAILED, EXEC_TIMED_OUT, EXEC_CANCELLED}
+    ),
+    EXEC_RUNNING: frozenset(
+        {
+            EXEC_AWAITING_APPROVAL,
+            EXEC_COMPLETED,
+            EXEC_FAILED,
+            EXEC_TIMED_OUT,
+            EXEC_CANCELLED,
+        }
+    ),
+    EXEC_AWAITING_APPROVAL: frozenset(
+        {EXEC_RUNNING, EXEC_FAILED, EXEC_TIMED_OUT, EXEC_CANCELLED}
+    ),
+    EXEC_COMPLETED: frozenset(),
+    EXEC_FAILED: frozenset(),
+    EXEC_TIMED_OUT: frozenset(),
+    EXEC_CANCELLED: frozenset(),
+    EXEC_STOPPED: frozenset(),
+}
 
 APPROVAL_APPROVED = "approved"
 APPROVAL_DENIED = "denied"
+
+
+class ProfileConflictError(RuntimeError):
+    """A built-in role profile is already assigned to another employee."""
+
+    def __init__(self, profile: str) -> None:
+        super().__init__(f"Profile already exists: {profile}")
+
+
+class StatusTransitionError(RuntimeError):
+    """Raised when an execution status change is not allowed by the lifecycle.
+
+    The message names only the two statuses, never task text or provider
+    detail, so it is safe to propagate into logs.
+    """
 
 
 def _now() -> str:
@@ -48,6 +110,7 @@ class EmployeeRecord:
     role: str
     review_mode: str
     created_at: str
+    profile: str = ""
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -55,6 +118,7 @@ class EmployeeRecord:
             "name": self.name,
             "role": self.role,
             "review_mode": self.review_mode,
+            "profile": self.profile,
             "created_at": self.created_at,
         }
 
@@ -95,9 +159,16 @@ class EmployeeStore:
             secure_create(Path(db_path))
         self._db_path = db_path
         self._lock = threading.RLock()
-        self._conn = sqlite3.connect(db_path, check_same_thread=False)
+        # Autocommit mode: single statements are atomic on their own and the
+        # few multi-statement operations that must be atomic across threads
+        # and processes (claiming a queued execution) use an explicit
+        # ``BEGIN IMMEDIATE`` transaction instead of the implicit one.
+        self._conn = sqlite3.connect(
+            db_path, check_same_thread=False, isolation_level=None, timeout=30.0
+        )
         self._conn.row_factory = sqlite3.Row
         self._create_tables()
+        self._migrate_schema()
 
     def close(self) -> None:
         with self._lock:
@@ -112,6 +183,7 @@ class EmployeeStore:
                     name TEXT NOT NULL,
                     role TEXT NOT NULL,
                     review_mode TEXT NOT NULL,
+                    profile TEXT NOT NULL DEFAULT '',
                     created_at TEXT NOT NULL
                 );
 
@@ -130,7 +202,9 @@ class EmployeeStore:
                     error_detail TEXT NOT NULL DEFAULT '',
                     total_steps INTEGER NOT NULL DEFAULT 0,
                     next_step INTEGER NOT NULL DEFAULT 0,
-                    pending_index INTEGER
+                    pending_index INTEGER,
+                    assigned_at TEXT NOT NULL DEFAULT '',
+                    claimed_by TEXT NOT NULL DEFAULT ''
                 );
 
                 CREATE TABLE IF NOT EXISTS execution_steps (
@@ -168,10 +242,75 @@ class EmployeeStore:
             )
             self._conn.commit()
 
+    def _migrate_schema(self) -> None:
+        """Add columns introduced after a database was first created."""
+        with self._lock:
+            employee_columns = {
+                row[1]
+                for row in self._conn.execute("PRAGMA table_info(employees)").fetchall()
+            }
+            if "profile" not in employee_columns:
+                self._conn.execute(
+                    "ALTER TABLE employees ADD COLUMN profile TEXT NOT NULL DEFAULT ''"
+                )
+            execution_columns = {
+                row[1]
+                for row in self._conn.execute(
+                    "PRAGMA table_info(executions)"
+                ).fetchall()
+            }
+            if "assigned_at" not in execution_columns:
+                self._conn.execute(
+                    "ALTER TABLE executions ADD COLUMN assigned_at TEXT NOT NULL"
+                    " DEFAULT ''"
+                )
+            if "claimed_by" not in execution_columns:
+                self._conn.execute(
+                    "ALTER TABLE executions ADD COLUMN claimed_by TEXT NOT NULL"
+                    " DEFAULT ''"
+                )
+            # One employee per built-in profile. Custom employees have an
+            # empty profile, so the uniqueness applies only to non-empty
+            # profiles via a partial index; this makes concurrent seeding
+            # idempotent at the database level.
+            try:
+                self._conn.execute(
+                    "CREATE UNIQUE INDEX IF NOT EXISTS idx_employees_profile"
+                    " ON employees(profile) WHERE profile <> ''"
+                )
+            except sqlite3.IntegrityError:
+                logger.warning(
+                    "employees table already holds duplicate profiles; "
+                    "profile uniqueness index not created"
+                )
+
     # -- Employees ------------------------------------------------------------
 
+    def count_employees(self) -> int:
+        with self._lock:
+            row = self._conn.execute("SELECT COUNT(*) FROM employees").fetchone()
+        return int(row[0]) if row else 0
+
+    def find_employee_by_profile(self, profile: str) -> Optional[EmployeeRecord]:
+        if not profile:
+            return None
+        with self._lock:
+            row = self._conn.execute(
+                "SELECT id, name, role, review_mode, profile, created_at"
+                " FROM employees WHERE profile = ? ORDER BY created_at, id LIMIT 1",
+                (profile,),
+            ).fetchone()
+        if row is None:
+            return None
+        return self._employee_from_row(row)
+
     def create_employee(
-        self, *, name: str, role: str = "", review_mode: str = "all"
+        self,
+        *,
+        name: str,
+        role: str = "",
+        review_mode: str = "all",
+        profile: str = "",
     ) -> EmployeeRecord:
         record = EmployeeRecord(
             id=_new_id("emp"),
@@ -179,55 +318,58 @@ class EmployeeStore:
             role=role,
             review_mode=review_mode,
             created_at=_now(),
+            profile=profile,
         )
         with self._lock:
-            self._conn.execute(
-                "INSERT INTO employees (id, name, role, review_mode, created_at)"
-                " VALUES (?, ?, ?, ?, ?)",
-                (
-                    record.id,
-                    record.name,
-                    record.role,
-                    record.review_mode,
-                    record.created_at,
-                ),
-            )
-            self._conn.commit()
+            try:
+                self._conn.execute(
+                    "INSERT INTO employees"
+                    " (id, name, role, review_mode, profile, created_at)"
+                    " VALUES (?, ?, ?, ?, ?, ?)",
+                    (
+                        record.id,
+                        record.name,
+                        record.role,
+                        record.review_mode,
+                        record.profile,
+                        record.created_at,
+                    ),
+                )
+            except sqlite3.IntegrityError as exc:
+                if record.profile:
+                    raise ProfileConflictError(record.profile) from exc
+                raise
         return record
 
-    def get_employee(self, employee_id: str) -> Optional[EmployeeRecord]:
-        with self._lock:
-            row = self._conn.execute(
-                "SELECT id, name, role, review_mode, created_at"
-                " FROM employees WHERE id = ?",
-                (employee_id,),
-            ).fetchone()
-        if row is None:
-            return None
+    @staticmethod
+    def _employee_from_row(row: sqlite3.Row) -> EmployeeRecord:
         return EmployeeRecord(
             id=row["id"],
             name=row["name"],
             role=row["role"],
             review_mode=row["review_mode"],
+            profile=row["profile"],
             created_at=row["created_at"],
         )
+
+    def get_employee(self, employee_id: str) -> Optional[EmployeeRecord]:
+        with self._lock:
+            row = self._conn.execute(
+                "SELECT id, name, role, review_mode, profile, created_at"
+                " FROM employees WHERE id = ?",
+                (employee_id,),
+            ).fetchone()
+        if row is None:
+            return None
+        return self._employee_from_row(row)
 
     def list_employees(self) -> list[EmployeeRecord]:
         with self._lock:
             rows = self._conn.execute(
-                "SELECT id, name, role, review_mode, created_at"
+                "SELECT id, name, role, review_mode, profile, created_at"
                 " FROM employees ORDER BY created_at, id"
             ).fetchall()
-        return [
-            EmployeeRecord(
-                id=row["id"],
-                name=row["name"],
-                role=row["role"],
-                review_mode=row["review_mode"],
-                created_at=row["created_at"],
-            )
-            for row in rows
-        ]
+        return [self._employee_from_row(row) for row in rows]
 
     # -- Executions -----------------------------------------------------------
 
@@ -252,35 +394,54 @@ class EmployeeStore:
             "states": list(waiting),
         }
         with self._lock:
-            self._conn.execute(
-                "INSERT INTO executions"
-                " (id, employee_id, task, status, outcome, progress_json,"
-                "  review_mode, created_at, updated_at, total_steps, next_step)"
-                " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0)",
-                (
-                    execution_id,
-                    employee_id,
-                    task,
-                    EXEC_QUEUED,
-                    "stopped",
-                    json.dumps(progress),
-                    review_mode,
-                    now,
-                    now,
-                    len(steps),
-                ),
-            )
-            for idx, step in enumerate(steps):
+            self._conn.execute("BEGIN IMMEDIATE")
+            try:
                 self._conn.execute(
-                    "INSERT INTO execution_steps"
-                    " (execution_id, idx, action, state, detail_code, detail, verified)"
-                    " VALUES (?, ?, ?, 'waiting', '', '', 0)",
-                    (execution_id, idx, str(step.get("action", ""))),
+                    "INSERT INTO executions"
+                    " (id, employee_id, task, status, outcome, progress_json,"
+                    "  review_mode, created_at, updated_at, total_steps, next_step)"
+                    " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0)",
+                    (
+                        execution_id,
+                        employee_id,
+                        task,
+                        EXEC_QUEUED,
+                        "stopped",
+                        json.dumps(progress),
+                        review_mode,
+                        now,
+                        now,
+                        len(steps),
+                    ),
                 )
-            self._conn.commit()
+                for idx, step in enumerate(steps):
+                    self._conn.execute(
+                        "INSERT INTO execution_steps"
+                        " (execution_id, idx, action, state, detail_code, detail,"
+                        "  verified)"
+                        " VALUES (?, ?, ?, 'waiting', '', '', 0)",
+                        (execution_id, idx, str(step.get("action", ""))),
+                    )
+                self._conn.execute("COMMIT")
+            except BaseException:
+                self._conn.execute("ROLLBACK")
+                raise
         return execution_id
 
+    def _current_status(self, execution_id: str) -> Optional[str]:
+        row = self._conn.execute(
+            "SELECT status FROM executions WHERE id = ?", (execution_id,)
+        ).fetchone()
+        return str(row["status"]) if row is not None else None
+
     def update_execution(self, execution_id: str, **fields: Any) -> None:
+        """Apply *fields*, enforcing allowed status transitions atomically.
+
+        A single statement performs the check-and-update (``WHERE status IN``),
+        so a worker racing a cancel can never resurrect a cancelled
+        execution. An update that carries no ``status`` is allowed in any
+        state so progress/detail bookkeeping can finish after a cancel.
+        """
         allowed = {
             "status",
             "outcome",
@@ -290,6 +451,8 @@ class EmployeeStore:
             "error_detail",
             "next_step",
             "pending_index",
+            "assigned_at",
+            "claimed_by",
         }
         updates = {key: value for key, value in fields.items() if key in allowed}
         if not updates:
@@ -297,13 +460,79 @@ class EmployeeStore:
         updates["updated_at"] = _now()
         assignments = ", ".join(f"{key} = ?" for key in updates)
         values = [updates[key] for key in updates]
-        values.append(execution_id)
+        new_status = updates.get("status")
         with self._lock:
-            self._conn.execute(
-                f"UPDATE executions SET {assignments} WHERE id = ?",  # noqa: S608
-                values,
+            if new_status is None:
+                values.append(execution_id)
+                self._conn.execute(
+                    f"UPDATE executions SET {assignments} WHERE id = ?",  # noqa: S608
+                    values,
+                )
+                return
+            if new_status not in ALLOWED_TRANSITIONS:
+                raise StatusTransitionError(f"Unknown status: {new_status}")
+            # A status written back unchanged is a progress/bookkeeping
+            # update, not a transition, so the current status is also allowed.
+            previous_statuses = tuple(
+                status
+                for status, targets in ALLOWED_TRANSITIONS.items()
+                if new_status in targets or status == new_status
             )
-            self._conn.commit()
+            values.append(execution_id)
+            if previous_statuses:
+                placeholders = ", ".join("?" for _ in previous_statuses)
+                cursor = self._conn.execute(
+                    f"UPDATE executions SET {assignments}"  # noqa: S608
+                    f" WHERE id = ? AND status IN ({placeholders})",
+                    [*values, *previous_statuses],
+                )
+            else:
+                cursor = self._conn.execute(
+                    "SELECT 1 FROM executions WHERE id = ?", (execution_id,)
+                )
+                cursor = None if cursor.fetchone() is None else cursor
+            if cursor is None or cursor.rowcount == 0:
+                current = self._current_status(execution_id)
+                if current is None:
+                    raise StatusTransitionError("Execution not found")
+                raise StatusTransitionError(
+                    f"Invalid status transition: {current} -> {new_status}"
+                )
+
+    def claim_queued_execution(
+        self, execution_id: str, *, claimed_by: str = ""
+    ) -> bool:
+        """Atomically move one execution ``queued -> assigned``.
+
+        Returns ``True`` only for the single caller that won the claim; a
+        second worker, thread or process sees the row already assigned and
+        gets ``False`` instead of executing the task twice.
+        """
+        now = _now()
+        with self._lock:
+            self._conn.execute("BEGIN IMMEDIATE")
+            try:
+                cursor = self._conn.execute(
+                    "UPDATE executions"
+                    " SET status = ?, assigned_at = ?, claimed_by = ?, updated_at = ?"
+                    " WHERE id = ? AND status = ?",
+                    (EXEC_ASSIGNED, now, claimed_by, now, execution_id, EXEC_QUEUED),
+                )
+                self._conn.execute("COMMIT")
+            except BaseException:
+                self._conn.execute("ROLLBACK")
+                raise
+            return cursor.rowcount == 1
+
+    def count_active_executions(self) -> int:
+        """Return how many executions are queued, assigned or running."""
+        placeholders = ", ".join("?" for _ in ACTIVE_STATUSES)
+        with self._lock:
+            row = self._conn.execute(
+                f"SELECT COUNT(*) FROM executions WHERE status IN ({placeholders})",
+                ACTIVE_STATUSES,
+            ).fetchone()
+        return int(row[0]) if row else 0
 
     def set_step_state(
         self,
@@ -362,6 +591,8 @@ class EmployeeStore:
             "total_steps": row["total_steps"],
             "next_step": row["next_step"],
             "pending_index": row["pending_index"],
+            "assigned_at": row["assigned_at"],
+            "claimed_by": row["claimed_by"],
             "steps": [
                 {
                     "index": step["idx"],
@@ -511,9 +742,12 @@ class EmployeeStore:
 
 
 __all__ = [
+    "ACTIVE_STATUSES",
+    "ALLOWED_TRANSITIONS",
     "APPROVAL_APPROVED",
     "APPROVAL_DENIED",
     "ArtifactRecord",
+    "EXEC_ASSIGNED",
     "EXEC_AWAITING_APPROVAL",
     "EXEC_CANCELLED",
     "EXEC_COMPLETED",
@@ -521,6 +755,10 @@ __all__ = [
     "EXEC_QUEUED",
     "EXEC_RUNNING",
     "EXEC_STOPPED",
+    "EXEC_TIMED_OUT",
     "EmployeeRecord",
     "EmployeeStore",
+    "FINAL_STATUSES",
+    "ProfileConflictError",
+    "StatusTransitionError",
 ]

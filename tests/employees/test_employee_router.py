@@ -52,6 +52,8 @@ def _create_employee(client: TestClient, review_mode: str = "all") -> str:
         ("POST", "/v1/employees/executions/{execution_id}/approvals/{idx}"),
         ("GET", "/v1/employees/artifacts/{artifact_id}"),
         ("GET", "/v1/employees/artifacts/{artifact_id}/download"),
+        ("GET", "/v1/employees/roles"),
+        ("POST", "/v1/employees/seed"),
     ],
 )
 def test_router_is_mounted_by_include_all_routes(method, template):
@@ -292,3 +294,242 @@ class TestArtifactRoutes:
         serialized = json.dumps(snapshot)
         assert str(fake_home) not in serialized
         assert "payload" not in serialized
+
+
+class TestRoleProfileRoutes:
+    def test_roles_lists_the_ten_builtin_profiles(self, client):
+        response = client.get("/v1/employees/roles")
+        assert response.status_code == 200
+        body = response.json()
+        assert body["count"] == 10
+        assert len(body["roles"]) == 10
+        profiles = {role["profile"] for role in body["roles"]}
+        assert len(profiles) == 10
+        assert {"profile", "name", "role", "review_mode"} == set(body["roles"][0])
+        assert all(role["review_mode"] == "all" for role in body["roles"])
+
+    def test_seed_creates_ten_profiles_once(self, client):
+        first = client.post("/v1/employees/seed")
+        assert first.status_code == 201
+        assert first.json()["created_count"] == 10
+        assert first.json()["count"] == 10
+        assert all(item["profile"] for item in first.json()["created"])
+        second = client.post("/v1/employees/seed")
+        assert second.status_code == 201
+        assert second.json()["created_count"] == 0
+        assert second.json()["created"] == []
+        assert second.json()["count"] == 10
+        listed = client.get("/v1/employees").json()
+        assert listed["count"] == 10
+
+    def test_create_accepts_known_profile_and_rejects_unknown(self, client):
+        created = client.post(
+            "/v1/employees",
+            json={
+                "name": "Research Analyst",
+                "role": "research",
+                "profile": "research_analyst",
+            },
+        )
+        assert created.status_code == 201
+        assert created.json()["profile"] == "research_analyst"
+        bad = client.post(
+            "/v1/employees",
+            json={"name": "Nope", "profile": "not_a_profile"},
+        )
+        assert bad.status_code == 400
+        assert bad.json()["detail"] == {
+            "code": "invalid_profile",
+            "message": "Unknown employee profile.",
+        }
+
+    def test_profile_is_optional_and_defaults_empty(self, client):
+        created = client.post("/v1/employees", json={"name": "Plain"})
+        assert created.status_code == 201
+        assert created.json()["profile"] == ""
+
+
+class TestErrorStatusMapping:
+    @pytest.mark.parametrize(
+        "code,status",
+        [
+            ("capacity_exceeded", 429),
+            ("rate_limited", 429),
+            ("engine_unavailable", 503),
+            ("ai_task_failed", 502),
+            ("capability_denied", 403),
+            ("invalid_profile", 400),
+            ("approval_required", 409),
+            ("timed_out", 400),
+        ],
+    )
+    def test_error_codes_map_to_stable_statuses(self, code, status):
+        from ultron.employees.employee_errors import EmployeeError
+        from ultron.employees.employee_router import _error_status
+
+        assert _error_status(EmployeeError("x", code=code)) == status
+
+    def test_capacity_exceeded_is_429_over_http(self, service, fake_home):  # noqa: ARG001
+        from ultron.employees.employee_service import EmployeeService
+
+        capped = EmployeeService(
+            store=service.store,
+            approval_timeout_seconds=2.0,
+            max_concurrent_executions=1,
+        )
+        try:
+            app = FastAPI()
+            app.state.employee_service = capped
+            app.include_router(router)
+            http = TestClient(app)
+            employee_id = _create_employee(http, review_mode="all")
+            body = {
+                "task": "pauses",
+                "steps": [{"action": "write_document", "target": "a.md", "text": "x"}],
+            }
+            first = http.post(f"/v1/employees/{employee_id}/executions", json=body)
+            assert first.status_code == 201
+            wait_for_approval(capped, first.json()["id"])
+            second = http.post(
+                f"/v1/employees/{employee_id}/executions",
+                json={"task": "second", "steps": [{"action": "inspect"}]},
+            )
+            assert second.status_code == 429
+            assert second.json()["detail"] == {
+                "code": "capacity_exceeded",
+                "message": "Too many executions are already running. Try again later.",
+            }
+        finally:
+            capped.close()
+
+    def test_capability_denied_is_403_over_http(self, service, fake_home):  # noqa: ARG001
+        from ultron.security.capabilities import CapabilityPolicy
+
+        service.capability_policy = CapabilityPolicy(default_deny=True)
+        app = FastAPI()
+        app.state.employee_service = service
+        app.include_router(router)
+        http = TestClient(app)
+        employee_id = _create_employee(http, review_mode="matters")
+        response = http.post(
+            f"/v1/employees/{employee_id}/executions",
+            json={
+                "task": "denied",
+                "steps": [{"action": "write_document", "text": "x"}],
+            },
+        )
+        # The step is accepted; the denial is recorded on the execution.
+        assert response.status_code == 201
+        import time
+
+        deadline = time.monotonic() + 5.0
+        snapshot = response.json()
+        while time.monotonic() < deadline:
+            snapshot = http.get(
+                f"/v1/employees/executions/{response.json()['id']}"
+            ).json()
+            if snapshot["status"] in {"completed", "failed", "timed_out", "cancelled"}:
+                break
+            time.sleep(0.01)
+        assert snapshot["status"] == "failed"
+        assert snapshot["error_code"] == "capability_denied"
+
+
+class TestLazyServiceWiring:
+    def test_service_is_built_once_from_app_state_and_reused(
+        self, monkeypatch, tmp_path
+    ):
+        from unittest.mock import MagicMock
+
+        from ultron.employees import employee_store
+
+        monkeypatch.setattr(employee_store, "get_config_dir", lambda: tmp_path)
+        monkeypatch.setattr(
+            "pathlib.Path.home", classmethod(lambda cls: tmp_path / "home")
+        )
+        (tmp_path / "home").mkdir(parents=True, exist_ok=True)
+        app = FastAPI()
+        app.state.engine = MagicMock()
+        app.state.model = "gpt-4o-mini"
+        app.state.capability_policy = MagicMock()
+        app.state.rate_limiter = MagicMock()
+        app.state.audit_logger = MagicMock()
+        app.include_router(router)
+        http = TestClient(app)
+        assert http.get("/v1/employees").status_code == 200
+        built = app.state.employee_service
+        assert built is not None
+        assert built.engine is app.state.engine
+        assert built.model == "gpt-4o-mini"
+        assert built.capability_policy is app.state.capability_policy
+        assert built.rate_limiter is app.state.rate_limiter
+        assert built.audit_logger is app.state.audit_logger
+        assert http.get("/v1/employees").status_code == 200
+        assert app.state.employee_service is built
+        built.close()
+
+    def test_taskflore_mode_never_builds_a_service(self, monkeypatch):
+        from ultron.employees import employee_router
+
+        monkeypatch.setattr(employee_router, "get_service", lambda: "fallback")
+        app = FastAPI()
+        app.state.taskflore_mode = True
+        app.include_router(router)
+        request = type("R", (), {"app": app})()
+        assert employee_router._service(request) == "fallback"
+        assert getattr(app.state, "employee_service", None) is None
+
+
+class TestServerAppWiring:
+    @staticmethod
+    def _config():
+        from ultron.core.config import UltronConfig
+
+        cfg = UltronConfig()
+        cfg.analytics.enabled = False
+        cfg.traces.enabled = False
+        cfg.security.enabled = False
+        return cfg
+
+    @staticmethod
+    def _engine():
+        class _MinimalEngine:
+            engine_id = "cloud"
+            is_cloud = True
+
+            def health(self):
+                return True
+
+            def list_models(self):
+                return ["test-model"]
+
+        return _MinimalEngine()
+
+    def test_create_app_wires_employee_service_to_real_engine(self):
+        from ultron.employees.employee_service import EmployeeService
+        from ultron.server.app import create_app
+
+        engine = self._engine()
+        app = create_app(engine, "test-model", config=self._config())
+        service = app.state.employee_service
+        assert isinstance(service, EmployeeService)
+        assert service.engine is engine
+        assert service.model == "test-model"
+        service.close()
+
+    def test_taskflore_mode_has_no_employee_service_and_no_routes(self):
+        from ultron.server.app import create_app
+
+        app = create_app(
+            self._engine(),
+            "gpt-4o-mini",
+            config=self._config(),
+            engine_name="cloud",
+            api_key="t" * 40,
+            taskflore_mode=True,
+            taskflore_model="gpt-4o-mini",
+            taskflore_max_inference_seconds=5.0,
+        )
+        assert app.state.employee_service is None
+        paths = {getattr(route, "path", "") for route in app.routes}
+        assert not any(path.startswith("/v1/employees") for path in paths)
