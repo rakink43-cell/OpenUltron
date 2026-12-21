@@ -41,7 +41,9 @@ extended API routes; they are not exposed in TaskFlore inference-only mode.
 | Method | Path | Purpose |
 | --- | --- | --- |
 | `GET` | `/v1/employees` | List employees |
-| `POST` | `/v1/employees` | Create an employee (`name`, `role`, `review_mode`) |
+| `POST` | `/v1/employees` | Create an employee (`name`, `role`, `review_mode`, optional `profile`) |
+| `GET` | `/v1/employees/roles` | List the ten built-in role profiles |
+| `POST` | `/v1/employees/seed` | Create any missing built-in role employees (idempotent) |
 | `GET` | `/v1/employees/{employee_id}` | Fetch one employee |
 | `POST` | `/v1/employees/{employee_id}/executions` | Start an execution (`task`, `steps`) |
 | `GET` | `/v1/employees/executions/{execution_id}` | Execution status and progress |
@@ -77,16 +79,49 @@ Built-in handlers:
 | `save_screenshot` | decodes a PNG data URL from `text` into `~/pictures` |
 | `draft_email` | validates the recipient in `target` and writes a draft summary into `~/documents` |
 
+| `ai_task` | runs `text` as a prompt through the configured inference engine and writes the model output to `target` (or `ai-output.md`) in `~/documents` |
+
 Other declared actions (for example `click` or `type`) are covered by the
 review and capability policy, but fail with `action_unavailable` unless a
 handler is registered on the service.
+
+`ai_task` is the only built-in action that calls a model. It is always sent
+through `evaluate_step` first: it requires the `network:fetch` capability under
+`employee:<id>` and it asks for approval in every review mode. After approval
+the call is bounded by the inference deadline (default 60 seconds), rate
+limited per employee identity, and audited with a content-free event (the
+prompt and model output are never written to the audit log). Provider failures
+become fixed sentences — the model name is reduced to a validated provider
+label such as `OpenAI` or `Anthropic`.
+
+### Role profiles
+
+`GET /v1/employees/roles` lists ten built-in profiles
+(`research_analyst`, `report_writer`, `inbox_assistant`,
+`calendar_coordinator`, `document_editor`, `data_reviewer`,
+`screenshot_reporter`, `outreach_coordinator`, `ops_checker`,
+`knowledge_curator`). Each profile is a template only — it never grants a
+capability and never relaxes review; every seeded employee defaults to review
+mode `all`.
+
+`POST /v1/employees/seed` creates any missing profile employees and returns the
+ones it created. Seeding is keyed by the `profile` id and idempotent: calling
+it again creates nothing, and it never modifies or duplicates existing custom
+employees (a database can hold the ten seeded employees plus any number of
+additional custom ones). `POST /v1/employees` accepts an optional `profile`
+field; an unknown profile is rejected with `invalid_profile` (400).
 
 ### Execution status and progress
 
 `GET /v1/employees/executions/{execution_id}` returns:
 
-- `status`: `queued`, `running`, `awaiting_approval`, `completed`, `stopped`,
-  `cancelled`
+- `status`: `queued`, `assigned`, `running`, `awaiting_approval`, `completed`,
+  `failed`, `timed_out`, `cancelled` (legacy rows may still read `stopped`).
+  Status moves follow a fixed lifecycle — `queued -> assigned -> running ->
+  completed | failed | timed_out | cancelled`, with `awaiting_approval`
+  pausing and resuming back into `running`. Claiming a queued execution is an
+  atomic compare-and-set, so a second worker can never run the same execution
+  twice, and a terminal status can never be reopened.
 - `outcome`: `running`, `verified`, `partial`, `stopped`
 - `progress`: `{index, total, completed, running, stopped, outcome, states}`
 - per-step `state` (`waiting`, `running`, `verified`, `failed`, `stopped`,
@@ -96,7 +131,14 @@ handler is registered on the service.
 
 If a step fails after an earlier step was verified, the outcome is `partial`.
 Waiting for approval times out after the service's approval timeout (default
-300 seconds) and stops the execution with `approval_timeout`.
+300 seconds); the execution ends with `status: timed_out` and
+`error_code: approval_timeout`. A step that exceeds its inference deadline ends
+with `status: timed_out` and `error_code: timed_out`; a denied approval, a
+capability denial or a failed handler ends with `status: failed`.
+
+At most 8 executions may be active (`queued`, `assigned`, `running` or
+`awaiting_approval`) at once; a new execution beyond that cap is refused with
+`capacity_exceeded` (429).
 
 ## Example
 
@@ -116,11 +158,36 @@ curl -s -X POST http://127.0.0.1:8000/v1/employees/executions/exec_.../approvals
   -H 'content-type: application/json' -d '{"decision":"approved"}'
 ```
 
+## AI task example
+
+```bash
+# an ai_task pauses for approval in every review mode
+curl -s -X POST http://127.0.0.1:8000/v1/employees/emp_.../executions \
+  -H 'content-type: application/json' \
+  -d '{"task":"Draft the summary","steps":[{"action":"ai_task","target":"summary.md","text":"Summarise the open tickets"}]}'
+
+# approve it, then poll until it is completed / failed / timed_out
+curl -s -X POST http://127.0.0.1:8000/v1/employees/executions/exec_.../approvals/0 \
+  -H 'content-type: application/json' -d '{"decision":"approved"}'
+curl -s http://127.0.0.1:8000/v1/employees/executions/exec_...
+```
+
 ## Storage
 
 Employee definitions, executions, approvals and artifact metadata are stored
 in `~/.openjarvis/employees.db` (owner-only permissions). Typical failure
-codes: `capability_denied` (403), `approval_required` (409),
-`not_awaiting_approval` / `approval_already_decided` (409), `invalid_step` /
-`invalid_artifact` (400), `artifact_unreadable` (415), and not-found
-(404).
+codes and their HTTP status:
+
+| Code | Status | Meaning |
+| --- | --- | --- |
+| `capability_denied` | 403 | The employee lacks the step's capability |
+| `approval_required` | 409 | The step is waiting for approval |
+| `not_awaiting_approval`, `approval_already_decided` | 409 | No pending approval, or already decided |
+| `invalid_step`, `invalid_artifact`, `invalid_profile` | 400 | Invalid request input |
+| `capacity_exceeded` | 429 | Too many active executions |
+| `rate_limited` | 429 | The employee's AI task budget is exhausted |
+| `ai_task_failed` | 502 | The provider request failed (fixed sentence) |
+| `engine_unavailable` | 503 | No inference engine is configured for AI tasks |
+| `artifact_unreadable` | 415 | Artifact kind cannot be read as text |
+| `artifact_too_large` | 413 | Artifact exceeds the read limit |
+| `*_not_found` | 404 | Employee, execution or artifact not found |
