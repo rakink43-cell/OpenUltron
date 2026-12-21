@@ -201,6 +201,9 @@ class TestInferenceOnlySurface:
             "/v1/security/scan",
             "/api/agents",
             "/v1/models/pull",
+            "/v1/employees",
+            "/v1/employees/roles",
+            "/v1/tools/web_search/credentials",
         ],
     )
     def test_non_inference_routes_unreachable(self, path):

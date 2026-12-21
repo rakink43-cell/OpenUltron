@@ -146,6 +146,7 @@ jobs:
             tests/server/test_error_detail_leakage.py \
             tests/server/test_security_factory_wiring.py \
             tests/server/test_auth_middleware.py \
+            tests/server/test_credential_routes.py \
             tests/engine/test_cloud_deadline.py \
             tests/cli/test_serve_taskflore.py
           uv run ruff format --check \
@@ -161,6 +162,7 @@ jobs:
             tests/server/test_error_detail_leakage.py \
             tests/server/test_security_factory_wiring.py \
             tests/server/test_auth_middleware.py \
+            tests/server/test_credential_routes.py \
             tests/engine/test_cloud_deadline.py \
             tests/cli/test_serve_taskflore.py
 
@@ -175,6 +177,7 @@ jobs:
             tests/server/test_routes.py \
             tests/server/test_cloud_router.py \
             tests/server/test_error_detail_leakage.py \
+            tests/server/test_credential_routes.py \
             tests/engine/test_cloud_deadline.py \
             tests/engine/test_cloud.py \
             tests/engine/test_cloud_extended.py \
