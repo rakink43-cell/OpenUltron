@@ -279,13 +279,24 @@ async def _stream_google(
         },
     }
 
+    # The API key travels in the ``x-goog-api-key`` header, never in the URL
+    # query string: a URL is recorded in client exception text and access logs
+    # even when the request itself fails.
     url = (
         f"https://generativelanguage.googleapis.com/v1beta/models/"
-        f"{model}:streamGenerateContent?alt=sse&key={api_key}"
+        f"{model}:streamGenerateContent?alt=sse"
     )
 
     async with httpx.AsyncClient(timeout=180) as client:
-        async with client.stream("POST", url, json=payload) as resp:
+        async with client.stream(
+            "POST",
+            url,
+            json=payload,
+            headers={
+                "x-goog-api-key": api_key,
+                "Content-Type": "application/json",
+            },
+        ) as resp:
             resp.raise_for_status()
             async for line in resp.aiter_lines():
                 if not line.startswith("data: "):

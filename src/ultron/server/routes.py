@@ -905,6 +905,10 @@ async def _handle_agent_stream(
         except Exception as exc:
             logging.getLogger("ultron.server").error(
                 "Agent stream error: %s",
+                type(exc).__name__,
+            )
+            logging.getLogger("ultron.server").debug(
+                "Agent stream error detail: %s",
                 exc,
                 exc_info=True,
             )
@@ -914,7 +918,7 @@ async def _handle_agent_stream(
                 choices=[
                     StreamChoice(
                         delta=DeltaMessage(
-                            content=f"Sorry, an error occurred: {exc}",
+                            content="Sorry, an error occurred.",
                         ),
                         finish_reason="stop",
                     )
@@ -1052,7 +1056,7 @@ async def _handle_stream_tools(
                 choices=[
                     StreamChoice(
                         delta=DeltaMessage(
-                            content=f"\n\nError during generation: {exc}",
+                            content="\n\nError during generation.",
                         ),
                         finish_reason="stop",
                     )
@@ -1182,12 +1186,16 @@ async def _handle_stream(
                 )
                 yield f"data: {chunk.model_dump_json()}\n\n"
         except Exception as exc:
-            # Surface errors as a content chunk so the frontend can
-            # display them instead of silently failing.
+            # Surface a fixed error as a content chunk so the frontend can
+            # display it, without echoing provider text or credentials.
             import logging
 
             logging.getLogger("ultron.server").error(
                 "Stream error: %s",
+                type(exc).__name__,
+            )
+            logging.getLogger("ultron.server").debug(
+                "Stream error detail: %s",
                 exc,
                 exc_info=True,
             )
@@ -1197,7 +1205,7 @@ async def _handle_stream(
                 choices=[
                     StreamChoice(
                         delta=DeltaMessage(
-                            content=f"\n\nError during generation: {exc}",
+                            content="\n\nError during generation.",
                         ),
                         finish_reason="stop",
                     )
@@ -1403,7 +1411,15 @@ async def reload_cloud_engine(request: Request):
                 "message": "No cloud models available (check API keys)",
             }
     except Exception as exc:
-        return {"status": "error", "message": str(exc)}
+        # Do not echo exception text: it can contain credential or provider
+        # detail. Log only the class name and return a fixed sentence.
+        logging.getLogger("ultron.server").warning(
+            "Cloud engine reload failed: %s", type(exc).__name__
+        )
+        return {
+            "status": "error",
+            "message": "Cloud engine could not start. Check API keys and logs.",
+        }
 
     # Locate the innermost engine, working through InstrumentedEngine layers.
     outer = request.app.state.engine

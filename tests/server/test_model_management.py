@@ -103,10 +103,12 @@ class TestStreamingResilience:
         )
         assert resp.status_code == 200
 
-        # Should contain partial content + error message + [DONE]
+        # Should contain partial content + fixed error message + [DONE].
+        # Internal exception text must not leak to the client.
         text = resp.text
         assert "partial" in text
-        assert "model not found" in text
+        assert "Error during generation." in text
+        assert "model not found" not in text
         assert "[DONE]" in text
 
     def test_stream_tokens_arrive(self):

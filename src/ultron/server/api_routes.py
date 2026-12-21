@@ -246,7 +246,8 @@ def memory_store(req: MemoryStoreRequest, request: Request):
         backend.store(req.content, metadata=req.metadata or {})
         return {"status": "stored"}
     except Exception as exc:
-        raise HTTPException(status_code=500, detail=str(exc))
+        logger.error("Request failed: %s", type(exc).__name__)
+        raise HTTPException(status_code=500, detail="Request failed.")
 
 
 @memory_router.post("/search")
@@ -267,7 +268,8 @@ def memory_search(req: MemorySearchRequest, request: Request):
         ]
         return {"results": items}
     except Exception as exc:
-        raise HTTPException(status_code=500, detail=str(exc))
+        logger.error("Request failed: %s", type(exc).__name__)
+        raise HTTPException(status_code=500, detail="Request failed.")
 
 
 @memory_router.get("/stats")
@@ -282,7 +284,8 @@ def memory_stats(request: Request):
             "backend": getattr(backend, "backend_id", "unknown"),
         }
     except Exception as exc:
-        raise HTTPException(status_code=500, detail=str(exc))
+        logger.error("Request failed: %s", type(exc).__name__)
+        raise HTTPException(status_code=500, detail="Request failed.")
 
 
 @memory_router.get("/config")
@@ -331,7 +334,8 @@ async def memory_config(request: Request):
             "context_from_memory": config.agent.context_from_memory,
         }
     except Exception as exc:
-        raise HTTPException(status_code=500, detail=str(exc))
+        logger.error("Request failed: %s", type(exc).__name__)
+        raise HTTPException(status_code=500, detail="Request failed.")
 
 
 @memory_router.post("/index")
@@ -395,7 +399,8 @@ def memory_index(req: MemoryIndexRequest, request: Request):
     except HTTPException:
         raise
     except Exception as exc:
-        raise HTTPException(status_code=500, detail=str(exc))
+        logger.error("Request failed: %s", type(exc).__name__)
+        raise HTTPException(status_code=500, detail="Request failed.")
 
 
 # ---- Traces routes ----
@@ -436,7 +441,8 @@ async def list_traces(request: Request, limit: int = 20):
         items = [_serialise_trace(t) for t in traces]
         return {"traces": items}
     except Exception as exc:
-        return {"traces": [], "error": str(exc)}
+        logger.warning("Trace listing failed: %s", type(exc).__name__)
+        return {"traces": [], "error": "Request failed."}
 
 
 @traces_router.get("/{trace_id}")
@@ -453,7 +459,8 @@ async def get_trace(trace_id: str, request: Request):
     except HTTPException:
         raise
     except Exception as exc:
-        raise HTTPException(status_code=500, detail=str(exc))
+        logger.error("Request failed: %s", type(exc).__name__)
+        raise HTTPException(status_code=500, detail="Request failed.")
 
 
 # ---- Telemetry routes ----
@@ -504,7 +511,8 @@ async def telemetry_stats(request: Request):
         finally:
             agg.close()
     except Exception as exc:
-        return {"error": str(exc)}
+        logger.warning("Request failed: %s", type(exc).__name__)
+        return {"error": "Request failed."}
 
 
 @telemetry_router.get("/energy")
@@ -544,7 +552,8 @@ async def telemetry_energy(request: Request):
         finally:
             agg.close()
     except Exception as exc:
-        return {"error": str(exc)}
+        logger.warning("Request failed: %s", type(exc).__name__)
+        return {"error": "Request failed."}
 
 
 # ---- Skills routes ----
@@ -601,7 +610,8 @@ async def list_sessions(request: Request, limit: int = 20):
         items = [s.to_dict() if hasattr(s, "to_dict") else str(s) for s in sessions]
         return {"sessions": items}
     except Exception as exc:
-        return {"sessions": [], "error": str(exc)}
+        logger.warning("Session listing failed: %s", type(exc).__name__)
+        return {"sessions": [], "error": "Request failed."}
 
 
 @sessions_router.get("/{session_id}")
@@ -618,7 +628,8 @@ async def get_session(session_id: str, request: Request):
     except HTTPException:
         raise
     except Exception as exc:
-        raise HTTPException(status_code=500, detail=str(exc))
+        logger.error("Request failed: %s", type(exc).__name__)
+        raise HTTPException(status_code=500, detail="Request failed.")
 
 
 # ---- Budget routes ----
@@ -911,9 +922,9 @@ async def websocket_chat_stream(websocket: WebSocket):
                     )
             except WebSocketDisconnect:
                 raise
-            except Exception as exc:
+            except Exception:
                 await websocket.send_json(
-                    {"type": "error", "detail": str(exc)},
+                    {"type": "error", "detail": "Request failed."},
                 )
     except WebSocketDisconnect:
         pass  # Client disconnected — nothing to clean up
@@ -1073,7 +1084,7 @@ async def transcribe_speech(request: Request):
         logger.exception("Speech transcription failed")
         raise HTTPException(
             status_code=500,
-            detail=f"Speech transcription failed: {exc}",
+            detail="Speech transcription failed.",
         ) from exc
 
     return {
@@ -1093,10 +1104,10 @@ async def speech_health(request: Request):
     try:
         available = backend.health()
         reason = None
-    except Exception as exc:
+    except Exception:
         logger.exception("Speech health check failed")
         available = False
-        reason = str(exc)
+        reason = "Speech backend health check failed"
 
     if not available and reason is None:
         last_error = getattr(backend, "last_error", None)
@@ -1271,7 +1282,8 @@ async def submit_feedback(req: FeedbackScoreRequest, request: Request):
     except HTTPException:
         raise
     except Exception as exc:
-        raise HTTPException(status_code=500, detail=str(exc))
+        logger.error("Request failed: %s", type(exc).__name__)
+        raise HTTPException(status_code=500, detail="Request failed.")
 
 
 @feedback_router.get("/stats")

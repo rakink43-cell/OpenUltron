@@ -9,7 +9,7 @@ from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 
-from ultron.core.types import Message
+from ultron.core.types import Message, Role
 from ultron.server import cloud_router
 
 
@@ -175,3 +175,70 @@ async def test_cloud_key_file_is_utf8_with_windows_default_encoding(
 
     assert keys["OPENAI_API_KEY"] == "fake-openai-key"
     assert keys["ANTHROPIC_API_KEY"] == "fake-anthropic-key"
+
+
+@pytest.mark.asyncio
+async def test_google_stream_sends_api_key_in_header_not_url(monkeypatch):
+    """The Google key must never be placed in the request URL query string."""
+    import json as _json
+
+    seen: dict = {}
+
+    class _FakeResponse:
+        def raise_for_status(self):
+            return None
+
+        async def aiter_lines(self):
+            yield (
+                "data: "
+                + _json.dumps(
+                    {"candidates": [{"content": {"parts": [{"text": "chunk-one"}]}}]}
+                )
+            )
+            yield ""
+            yield (
+                "data: "
+                + _json.dumps(
+                    {"candidates": [{"content": {"parts": [{"text": "chunk-two"}]}}]}
+                )
+            )
+
+    class _FakeStreamCM:
+        async def __aenter__(self):
+            return _FakeResponse()
+
+        async def __aexit__(self, *exc):
+            return False
+
+    class _FakeClient:
+        def __init__(self, *args, **kwargs):
+            pass
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *exc):
+            return False
+
+        def stream(self, method, url, **kwargs):
+            seen["method"] = method
+            seen["url"] = url
+            seen["headers"] = kwargs.get("headers", {})
+            return _FakeStreamCM()
+
+    monkeypatch.setattr(
+        cloud_router, "_load_keys", lambda: {"GEMINI_API_KEY": "AIzaFAKEKEY000000"}
+    )
+    monkeypatch.setattr(cloud_router.httpx, "AsyncClient", _FakeClient)
+
+    tokens = []
+    async for token in cloud_router.stream_cloud(
+        "gemini-2.5-flash", [Message(role=Role.USER, content="hi")]
+    ):
+        tokens.append(token)
+
+    assert tokens == ["chunk-one", "chunk-two"]
+    assert "AIzaFAKEKEY000000" not in seen["url"]
+    assert "key=" not in seen["url"]
+    assert seen["headers"]["x-goog-api-key"] == "AIzaFAKEKEY000000"
+    assert seen["url"].endswith(":streamGenerateContent?alt=sse")

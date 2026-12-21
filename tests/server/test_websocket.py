@@ -220,7 +220,9 @@ class TestWebSocketStreaming:
             ws.send_text(json.dumps({"message": "boom"}))
             data = ws.receive_json()
             assert data["type"] == "error"
-            assert "Engine exploded" in data["detail"]
+            assert data["detail"] == "Request failed."
+            # Internal exception text must not leak over the socket.
+            assert "Engine exploded" not in data["detail"]
 
     def test_multiple_messages_on_same_connection(self):
         """The WebSocket should support multiple request/response cycles."""
