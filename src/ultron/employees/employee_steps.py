@@ -16,6 +16,9 @@ from ultron.employees.employee_guard import StepSpec
 
 MAX_STEPS = 8
 MAX_STEP_TEXT = 5000
+# An ``ai_task`` prompt is passed verbatim to the inference engine, so it gets
+# the larger prompt budget instead of the general step-text cap.
+MAX_AI_PROMPT_CHARS = 8000
 MAX_TARGET_LENGTH = 120
 
 # The only fields a step may carry. Deliberately excludes any approval flag:
@@ -88,7 +91,8 @@ def validate_step(raw: Any, *, index: int = 0) -> StepSpec:
     text = raw.get("text", "")
     if text is None:
         text = ""
-    if not isinstance(text, str) or len(text) > MAX_STEP_TEXT:
+    text_limit = MAX_AI_PROMPT_CHARS if action == "ai_task" else MAX_STEP_TEXT
+    if not isinstance(text, str) or len(text) > text_limit:
         raise _reject("Invalid text.")
     if _CONTROL_CHARS_RE.search(text.replace("\n", "").replace("\t", "")):
         raise _reject("Invalid text.")
@@ -141,6 +145,7 @@ def actions_for(steps: Iterable[StepSpec]) -> list[str]:
 
 __all__ = [
     "ALLOWED_ACTIONS",
+    "MAX_AI_PROMPT_CHARS",
     "EFFECTS",
     "InvalidStep",
     "MAX_STEPS",

@@ -524,3 +524,19 @@ class TestAiTaskServiceFlow:
             assert engine.calls == []
         finally:
             service.close()
+
+
+class TestAiTaskPromptLimits:
+    def test_ai_task_prompt_accepts_the_8000_char_budget(self, store, fake_home):
+        """The step parser allows an ai_task prompt up to MAX_AI_PROMPT_CHARS."""
+        from ultron.employees.employee_steps import MAX_AI_PROMPT_CHARS as limit
+        from ultron.employees.employee_steps import parse_steps
+
+        step = parse_steps([{"action": "ai_task", "text": "p" * limit}])[0]
+        assert len(step.text) == limit
+        with pytest.raises(EmployeeError) as info:
+            parse_steps([{"action": "ai_task", "text": "p" * (limit + 1)}])
+        assert info.value.code == "invalid_step"
+        # A non-ai_task action keeps the stricter 5000-char cap.
+        with pytest.raises(EmployeeError):
+            parse_steps([{"action": "type", "text": "p" * (limit + 1)}])

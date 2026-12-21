@@ -31,11 +31,11 @@ from typing import Any, Callable, Optional
 from ultron.core.types import Message, Role
 from ultron.employees.employee_errors import EmployeeError, StepTimedOut
 from ultron.employees.employee_policy import failure_detail
+from ultron.employees.employee_steps import MAX_AI_PROMPT_CHARS
 
 DEFAULT_AI_TASK_TIMEOUT_SECONDS = 60.0
 DEFAULT_AI_TASK_MAX_TOKENS = 1024
 MAX_AI_TASK_MAX_TOKENS = 4096
-MAX_AI_PROMPT_CHARS = 8000
 MAX_AI_OUTPUT_CHARS = 200_000
 _JOIN_POLL_SECONDS = 0.02
 

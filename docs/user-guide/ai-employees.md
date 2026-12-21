@@ -68,7 +68,7 @@ A step's declared `effect` (`pay`, `delete`, `run`, `send`, `move`, `agree`,
 A step is an object with only these fields: `action`, `target`, `text`,
 `effect`, `count`. An execution accepts 1–8 steps. Unknown actions and any
 other field are rejected with a fixed error. Text is capped at 5000
-characters; target hints at 120.
+characters (an `ai_task` prompt gets 8000); target hints at 120.
 
 Built-in handlers:
 
